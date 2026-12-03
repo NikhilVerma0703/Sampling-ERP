@@ -1,0 +1,372 @@
+// Sampling ERP — database schema (Phase 1).
+//
+// Business rules that shape this schema:
+// - A stock balance belongs to ONE combination of
+//   Series + Colour Code (optional) + Colour Name + Size + Thickness + Finish.
+//   Series/code/name live on Colour, so StockItem is unique on
+//   (colourId, sizeId, thicknessId, finishId). Quantities of different
+//   colours or specifications are never combined.
+// - Stock moves only through StockTransaction rows, written in the same DB
+//   transaction that changes StockItem.quantity. quantity >= 0 is also a
+//   CHECK constraint (see the migration), so the database itself refuses a
+//   negative balance even if application code had a bug.
+// - Uploading or marking a request "Pending" never touches stock. Stock is
+//   deducted only by a Dispatch, which the Sampling In-charge confirms
+//   explicitly. RequestItem.issuedQty <= quantity is a CHECK constraint, and
+//   Dispatch.idempotencyKey is unique, so a double-click or a retried request
+//   can't deduct twice.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ───────────────────────────── Colour master ─────────────────────────────
+
+model Series {
+  id        String   @id @default(cuid())
+  name      String
+  /// Normalised name (lower-case, single spaces) — uniqueness without case traps.
+  nameKey   String   @unique @map("name_key")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  colours   Colour[]
+
+  @@map("series")
+}
+
+enum ColourStatus {
+  ACTIVE
+  DISCONTINUED
+}
+
+enum ColourSource {
+  MASTER_IMPORT
+  MANUAL
+  REQUEST_UPLOAD
+  STOCK_UPLOAD
+}
+
+model Colour {
+  id        String       @id @default(cuid())
+  seriesId  String       @map("series_id")
+  series    Series       @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  /// Optional: some colours have no code. Postgres allows many NULLs in a unique column.
+  code      String?      @unique
+  name      String
+  nameKey   String       @map("name_key")
+  status    ColourStatus @default(ACTIVE)
+  source    ColourSource @default(MANUAL)
+  notes     String?
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  stockItems   StockItem[]
+  requestItems RequestItem[]
+
+  @@unique([seriesId, nameKey])
+  @@index([nameKey])
+  @@map("colours")
+}
+
+// ───────────────────────── Specification options ─────────────────────────
+// Size / thickness / finish are rows, not free text, so "5x10", "5 X 10" and
+// "5×10" are one option. "Other" values are normalised and added here.
+
+enum SpecKind {
+  SIZE
+  THICKNESS
+  FINISH
+}
+
+model SpecOption {
+  id        String   @id @default(cuid())
+  kind      SpecKind
+  /// Canonical display value, e.g. "5x10", "20mm", "Polish".
+  value     String
+  /// Normalised key used for matching and uniqueness.
+  valueKey  String   @map("value_key")
+  isStandard Boolean @default(false) @map("is_standard")
+  sortOrder Int      @default(100) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  stockBySize      StockItem[]   @relation("StockSize")
+  stockByThickness StockItem[]   @relation("StockThickness")
+  stockByFinish    StockItem[]   @relation("StockFinish")
+  itemsBySize      RequestItem[] @relation("ItemSize")
+  itemsByThickness RequestItem[] @relation("ItemThickness")
+  itemsByFinish    RequestItem[] @relation("ItemFinish")
+
+  @@unique([kind, valueKey])
+  @@map("spec_options")
+}
+
+// ─────────────────────────────── Inventory ───────────────────────────────
+
+model StockItem {
+  id          String     @id @default(cuid())
+  colourId    String     @map("colour_id")
+  colour      Colour     @relation(fields: [colourId], references: [id], onDelete: Restrict)
+  sizeId      String     @map("size_id")
+  size        SpecOption @relation("StockSize", fields: [sizeId], references: [id], onDelete: Restrict)
+  thicknessId String     @map("thickness_id")
+  thickness   SpecOption @relation("StockThickness", fields: [thicknessId], references: [id], onDelete: Restrict)
+  finishId    String     @map("finish_id")
+  finish      SpecOption @relation("StockFinish", fields: [finishId], references: [id], onDelete: Restrict)
+  /// Current balance in pieces. CHECK (quantity >= 0) in the migration.
+  quantity    Int        @default(0)
+  /// Optional: warn on the dashboard when the balance falls to or below this.
+  reorderLevel Int?      @map("reorder_level")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  transactions  StockTransaction[]
+  dispatchLines DispatchLine[]
+
+  @@unique([colourId, sizeId, thicknessId, finishId])
+  @@index([sizeId, thicknessId, finishId])
+  @@map("stock_items")
+}
+
+enum StockEntryKind {
+  OPENING
+  RECEIPT
+  ADJUSTMENT
+}
+
+/// A batch of stock additions/adjustments entered together (manual form or Excel upload).
+model StockEntry {
+  id         String         @id @default(cuid())
+  entryNo    String         @unique @map("entry_no")
+  kind       StockEntryKind
+  entryDate  DateTime       @db.Date @map("entry_date")
+  reference  String?
+  remarks    String?
+  /// sha256 of the uploaded file, when the entry came from Excel — stops a second import of the same file.
+  fileHash   String?        @unique @map("file_hash")
+  fileName   String?        @map("file_name")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  transactions StockTransaction[]
+
+  @@map("stock_entries")
+}
+
+enum StockTxnType {
+  ADDITION
+  DEDUCTION
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+}
+
+/// Immutable ledger. Every change to StockItem.quantity has exactly one row here.
+model StockTransaction {
+  id            String       @id @default(cuid())
+  stockItemId   String       @map("stock_item_id")
+  stockItem     StockItem    @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+  type          StockTxnType
+  /// Always positive; direction comes from `type`.
+  quantity      Int
+  /// Signed change applied to the balance (+ for additions, - for deductions).
+  delta         Int
+  balanceBefore Int          @map("balance_before")
+  balanceAfter  Int          @map("balance_after")
+  txnDate       DateTime     @db.Date @map("txn_date")
+  stockEntryId  String?      @map("stock_entry_id")
+  stockEntry    StockEntry?  @relation(fields: [stockEntryId], references: [id], onDelete: Restrict)
+  dispatchId    String?      @map("dispatch_id")
+  dispatch      Dispatch?    @relation(fields: [dispatchId], references: [id], onDelete: Restrict)
+  requestId     String?      @map("request_id")
+  request       SampleRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  remarks       String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([stockItemId, createdAt])
+  @@index([requestId])
+  @@index([createdAt])
+  @@map("stock_transactions")
+}
+
+// ──────────────────────────────── Requests ───────────────────────────────
+
+enum RequestSource {
+  FORM
+  UPLOAD
+}
+
+enum RequestStatus {
+  PENDING
+  COMPLETED
+  DISPATCHED
+  OTHER
+}
+
+enum TransportMode {
+  COURIER
+  BY_HAND
+  CONTAINER
+  OTHER
+}
+
+/// Parent record: one salesperson submission. Request-level fields only.
+model SampleRequest {
+  id            String         @id @default(cuid())
+  requestNo     String         @unique @map("request_no")
+  requestDate   DateTime       @db.Date @map("request_date")
+  customerName  String         @map("customer_name")
+  salesperson   String
+  source        RequestSource
+  uploadId      String?        @map("upload_id")
+  upload        RequestUpload? @relation(fields: [uploadId], references: [id], onDelete: Restrict)
+  /// Same date + customer + salesperson + items => same fingerprint. Used to warn about re-imports.
+  fingerprint   String         @map("fingerprint")
+
+  status         RequestStatus  @default(PENDING)
+  statusOther    String?        @map("status_other")
+  transportMode  TransportMode? @map("transport_mode")
+  trackingNumber String?        @map("tracking_number")
+  handPersonName String?        @map("hand_person_name")
+  transportOther String?        @map("transport_other")
+  remarks        String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  items        RequestItem[]
+  dispatches   Dispatch[]
+  transactions StockTransaction[]
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([fingerprint])
+  @@index([customerName])
+  @@index([salesperson])
+  @@map("sample_requests")
+}
+
+/// Child record: one colour + specification combination of a request.
+model RequestItem {
+  id          String        @id @default(cuid())
+  requestId   String        @map("request_id")
+  request     SampleRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  lineNo      Int           @map("line_no")
+  colourId    String        @map("colour_id")
+  colour      Colour        @relation(fields: [colourId], references: [id], onDelete: Restrict)
+  sizeId      String        @map("size_id")
+  size        SpecOption    @relation("ItemSize", fields: [sizeId], references: [id], onDelete: Restrict)
+  thicknessId String        @map("thickness_id")
+  thickness   SpecOption    @relation("ItemThickness", fields: [thicknessId], references: [id], onDelete: Restrict)
+  finishId    String        @map("finish_id")
+  finish      SpecOption    @relation("ItemFinish", fields: [finishId], references: [id], onDelete: Restrict)
+  quantity    Int
+  /// Pieces actually issued from stock so far. CHECK (issued_qty BETWEEN 0 AND quantity).
+  issuedQty   Int           @default(0) @map("issued_qty")
+  remarks     String?
+  /// Row number in the uploaded sheet, kept so a line can be traced back to the original file.
+  sourceRow   Int?          @map("source_row")
+
+  dispatchLines DispatchLine[]
+
+  @@unique([requestId, lineNo])
+  @@unique([requestId, colourId, sizeId, thicknessId, finishId])
+  @@index([colourId, sizeId, thicknessId, finishId])
+  @@map("request_items")
+}
+
+enum UploadStatus {
+  IMPORTED
+  REJECTED
+}
+
+/// History of Excel request uploads. Only uploads that were confirmed (or explicitly rejected) are stored.
+model RequestUpload {
+  id           String       @id @default(cuid())
+  fileName     String       @map("file_name")
+  fileHash     String       @map("file_hash")
+  fileSize     Int          @map("file_size")
+  status       UploadStatus
+  sheetName    String?      @map("sheet_name")
+  totalRows    Int          @map("total_rows")
+  importedRows Int          @map("imported_rows")
+  excludedRows Int          @map("excluded_rows")
+  correctedRows Int         @default(0) @map("corrected_rows")
+  requestCount Int          @map("request_count")
+  /// The rows as read from the file, with any corrections and exclusions — the original details are never lost.
+  rowsSnapshot Json         @map("rows_snapshot")
+  notes        String?
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  requests SampleRequest[]
+
+  @@index([fileHash])
+  @@index([createdAt])
+  @@map("request_uploads")
+}
+
+// ─────────────────────────────── Dispatch ────────────────────────────────
+
+/// Confirmed issue of samples. Creating one deducts stock, in one transaction.
+model Dispatch {
+  id             String         @id @default(cuid())
+  dispatchNo     String         @unique @map("dispatch_no")
+  requestId      String         @map("request_id")
+  request        SampleRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  dispatchDate   DateTime       @db.Date @map("dispatch_date")
+  transportMode  TransportMode? @map("transport_mode")
+  trackingNumber String?        @map("tracking_number")
+  handPersonName String?        @map("hand_person_name")
+  transportOther String?        @map("transport_other")
+  remarks        String?
+  /// Generated by the browser when the confirm dialog opens; a resubmit with the same key is a no-op.
+  idempotencyKey String         @unique @map("idempotency_key")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  lines        DispatchLine[]
+  transactions StockTransaction[]
+
+  @@index([requestId])
+  @@map("dispatches")
+}
+
+model DispatchLine {
+  id            String      @id @default(cuid())
+  dispatchId    String      @map("dispatch_id")
+  dispatch      Dispatch    @relation(fields: [dispatchId], references: [id], onDelete: Restrict)
+  requestItemId String      @map("request_item_id")
+  requestItem   RequestItem @relation(fields: [requestItemId], references: [id], onDelete: Restrict)
+  stockItemId   String      @map("stock_item_id")
+  stockItem     StockItem   @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+  quantity      Int
+
+  @@unique([dispatchId, requestItemId])
+  @@map("dispatch_lines")
+}
+
+// ──────────────────────────────── Support ────────────────────────────────
+
+/// Gap-free document numbers (SR-2026-00001 …), incremented inside the writing transaction.
+model Counter {
+  key   String @id
+  value Int    @default(0)
+
+  @@map("counters")
+}
+
+/// Who-changed-what for request edits, colour changes and other important updates.
+model AuditLog {
+  id        String   @id @default(cuid())
+  entity    String
+  entityId  String   @map("entity_id")
+  action    String
+  changes   Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

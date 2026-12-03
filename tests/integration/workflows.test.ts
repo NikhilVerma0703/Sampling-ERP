@@ -1,0 +1,353 @@
+// End-to-end business workflows against a real PostgreSQL test database:
+// stock additions, request creation (form + Excel upload), live availability,
+// dispatch deductions and every guard against wrong stock movements.
+import ExcelJS from "exceljs";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
+import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
+import { createColour } from "@/lib/server/colours";
+import { prisma } from "@/lib/server/db";
+import { createStockEntry } from "@/lib/server/inventory";
+import { createDispatch, createRequest, getRequestDetail, listRequests, type DispatchInput } from "@/lib/server/requests";
+import { ensureStandardSpecs } from "@/lib/server/specs";
+import { confirmUpload, previewUpload } from "@/lib/server/uploads";
+
+const spec = (r: { ok: boolean; spec?: SpecNormalised }) => r.spec!;
+const S5x10 = spec(normaliseSize("5x10"));
+const S8x12 = spec(normaliseSize("8x12"));
+const T20 = spec(normaliseThickness("20mm"));
+const POLISH = spec(normaliseFinish("Polish"));
+const TODAY = "2026-12-03";
+
+let echo: { id: string }, alab: { id: string };
+
+async function wipe() {
+  await prisma.$executeRawUnsafe(
+    `TRUNCATE dispatch_lines, dispatches, stock_transactions, request_items, sample_requests, request_uploads,
+              stock_entries, stock_items, audit_logs, counters, colours, series, spec_options RESTART IDENTITY CASCADE`,
+  );
+}
+
+async function addStock(colourText: string, size: string, qty: number, kind: "RECEIPT" | "OPENING" = "RECEIPT") {
+  return createStockEntry({
+    kind,
+    entryDate: TODAY,
+    rows: [{ rowNumber: 1, colourText, size, thickness: "20mm", finish: "Polish", quantity: String(qty), remarks: "" }],
+  });
+}
+
+async function onHand(colourId: string, size = S5x10) {
+  const item = await prisma.stockItem.findFirst({ where: { colourId, size: { valueKey: size.key } } });
+  return item?.quantity ?? 0;
+}
+
+function dispatchInput(requestId: string, lines: { requestItemId: string; quantity: number }[], key = crypto.randomUUID()): DispatchInput {
+  return {
+    requestId,
+    idempotencyKey: key,
+    dispatchDate: TODAY,
+    transportMode: "COURIER",
+    trackingNumber: "BLU123",
+    handPersonName: null,
+    transportOther: null,
+    remarks: null,
+    lines,
+    markDispatched: true,
+  };
+}
+
+async function newRequest(qty: number, colourId = echo.id) {
+  const r = await createRequest({
+    requestDate: TODAY,
+    customerName: `Acme ${crypto.randomUUID().slice(0, 6)}`,
+    salesperson: "Ravi",
+    source: "FORM",
+    lines: [{ colourId, size: S5x10, thickness: T20, finish: POLISH, quantity: qty }],
+  });
+  const items = await prisma.requestItem.findMany({ where: { requestId: r.id } });
+  return { ...r, itemId: items[0].id };
+}
+
+beforeAll(async () => {
+  await prisma.$connect();
+});
+
+beforeEach(async () => {
+  await wipe();
+  await ensureStandardSpecs();
+  echo = await createColour(prisma, { seriesName: "Aurora", code: "1001", name: "Echo White" });
+  alab = await createColour(prisma, { seriesName: "Nebula", code: "3001", name: "Alabaster" });
+});
+
+describe("stock additions", () => {
+  it("adds stock, creates the combination once and writes the ledger", async () => {
+    await addStock("1001", "5x10", 10);
+    await addStock("Echo White | Aurora | 1001", "5 X 10", 5); // same combination, other spelling
+    expect(await onHand(echo.id)).toBe(15);
+    expect(await prisma.stockItem.count()).toBe(1);
+    const txns = await prisma.stockTransaction.findMany({ orderBy: { createdAt: "asc" } });
+    expect(txns.map((t) => [t.type, t.balanceBefore, t.balanceAfter])).toEqual([
+      ["ADDITION", 0, 10],
+      ["ADDITION", 10, 15],
+    ]);
+  });
+
+  it("rejects the whole entry if any line is invalid", async () => {
+    await expect(
+      createStockEntry({
+        kind: "RECEIPT",
+        entryDate: TODAY,
+        rows: [
+          { rowNumber: 1, colourText: "1001", size: "5x10", thickness: "20mm", finish: "Polish", quantity: "4", remarks: "" },
+          { rowNumber: 2, colourText: "Unknown colour", size: "5x10", thickness: "20mm", finish: "Polish", quantity: "4", remarks: "" },
+        ],
+      }),
+    ).rejects.toThrow(/need correction/);
+    expect(await prisma.stockTransaction.count()).toBe(0);
+  });
+
+  it("an adjustment-out can never take stock below zero", async () => {
+    await addStock("1001", "5x10", 3);
+    await expect(
+      createStockEntry({
+        kind: "ADJUSTMENT",
+        entryDate: TODAY,
+        remarks: "breakage",
+        rows: [{ rowNumber: 1, colourText: "1001", size: "5x10", thickness: "20mm", finish: "Polish", quantity: "5", direction: "OUT", remarks: "" }],
+      }),
+    ).rejects.toThrow();
+    expect(await onHand(echo.id)).toBe(3);
+  });
+
+  it("the database itself refuses a negative balance, even bypassing the app", async () => {
+    await addStock("1001", "5x10", 2);
+    await expect(prisma.$executeRawUnsafe(`UPDATE stock_items SET quantity = -1`)).rejects.toThrow();
+  });
+});
+
+describe("availability", () => {
+  it("is computed live per line: available, partial, unavailable", async () => {
+    await addStock("1001", "5x10", 4);
+    const r = await createRequest({
+      requestDate: TODAY,
+      customerName: "Acme",
+      salesperson: "Ravi",
+      source: "FORM",
+      lines: [
+        { colourId: echo.id, size: S5x10, thickness: T20, finish: POLISH, quantity: 3 },
+        { colourId: echo.id, size: S8x12, thickness: T20, finish: POLISH, quantity: 2 }, // no stock of this size
+        { colourId: alab.id, size: S5x10, thickness: T20, finish: POLISH, quantity: 1 },
+      ],
+    });
+    let d = (await getRequestDetail(r.id))!;
+    expect(d.items.map((i) => i.availability.state)).toEqual(["AVAILABLE", "UNAVAILABLE", "UNAVAILABLE"]);
+
+    await addStock("3001", "5x10", 1);
+    await createStockEntry({
+      kind: "ADJUSTMENT",
+      entryDate: TODAY,
+      remarks: "count correction",
+      rows: [{ rowNumber: 1, colourText: "1001", size: "5x10", thickness: "20mm", finish: "Polish", quantity: "2", direction: "OUT", remarks: "" }],
+    });
+    d = (await getRequestDetail(r.id))!;
+    expect(d.items.map((i) => [i.availability.state, i.availability.available, i.availability.shortage])).toEqual([
+      ["PARTIAL", 2, 1],
+      ["UNAVAILABLE", 0, 2],
+      ["AVAILABLE", 1, 0],
+    ]);
+    // Creating a request never touches stock.
+    expect(await onHand(echo.id)).toBe(2);
+  });
+});
+
+describe("dispatch (the only thing that deducts stock)", () => {
+  it("deducts exactly the issued quantity and marks the request Dispatched", async () => {
+    await addStock("1001", "5x10", 10);
+    const r = await newRequest(4);
+    const res = await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 4 }]));
+    expect(res).toMatchObject({ duplicate: false, statusChanged: true });
+    expect(await onHand(echo.id)).toBe(6);
+    const req = await prisma.sampleRequest.findUniqueOrThrow({ where: { id: r.id } });
+    expect(req).toMatchObject({ status: "DISPATCHED", transportMode: "COURIER", trackingNumber: "BLU123" });
+    const ded = await prisma.stockTransaction.findFirstOrThrow({ where: { type: "DEDUCTION" } });
+    expect(ded).toMatchObject({ quantity: 4, delta: -4, balanceBefore: 10, balanceAfter: 6, requestId: r.id });
+  });
+
+  it("partial dispatch keeps the request open; the rest can follow later", async () => {
+    await addStock("1001", "5x10", 3);
+    const r = await newRequest(5);
+    const first = await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 3 }]));
+    expect(first.statusChanged).toBe(false);
+    expect((await prisma.sampleRequest.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("PENDING");
+    await addStock("1001", "5x10", 2);
+    await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 2 }]));
+    expect(await onHand(echo.id)).toBe(0);
+    expect((await prisma.requestItem.findUniqueOrThrow({ where: { id: r.itemId } })).issuedQty).toBe(5);
+  });
+
+  it("refuses to issue more than is in stock — nothing changes", async () => {
+    await addStock("1001", "5x10", 2);
+    const r = await newRequest(5);
+    await expect(createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 3 }]))).rejects.toThrow();
+    expect(await onHand(echo.id)).toBe(2);
+    expect((await prisma.requestItem.findUniqueOrThrow({ where: { id: r.itemId } })).issuedQty).toBe(0);
+    expect(await prisma.dispatch.count()).toBe(0);
+  });
+
+  it("refuses to issue more than was requested", async () => {
+    await addStock("1001", "5x10", 20);
+    const r = await newRequest(5);
+    await expect(createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 6 }]))).rejects.toThrow(/still to issue/);
+    await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 5 }]));
+    await expect(createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 1 }]))).rejects.toThrow(/still to issue/);
+    expect(await onHand(echo.id)).toBe(15);
+  });
+
+  it("refuses when there is no stock of that combination at all", async () => {
+    const r = await newRequest(1, alab.id);
+    await expect(createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 1 }]))).rejects.toThrow(/no stock/);
+  });
+
+  it("a repeated submit (same idempotency key) deducts only once", async () => {
+    await addStock("1001", "5x10", 10);
+    const r = await newRequest(4);
+    const input = dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 2 }], "fixed-key-1");
+    const a = await createDispatch(input);
+    const b = await createDispatch(input);
+    expect(b).toMatchObject({ id: a.id, duplicate: true });
+    expect(await onHand(echo.id)).toBe(8);
+    expect(await prisma.stockTransaction.count({ where: { type: "DEDUCTION" } })).toBe(1);
+  });
+
+  it("parallel double-click with the same key deducts only once", async () => {
+    await addStock("1001", "5x10", 10);
+    const r = await newRequest(4);
+    const input = dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 4 }], "race-key");
+    const results = await Promise.allSettled([createDispatch(input), createDispatch(input), createDispatch(input)]);
+    expect(results.every((x) => x.status === "fulfilled")).toBe(true);
+    expect(await onHand(echo.id)).toBe(6);
+    expect(await prisma.dispatch.count()).toBe(1);
+  });
+
+  it("two requests racing for the last pieces: stock never goes negative", async () => {
+    await addStock("1001", "5x10", 5);
+    const a = await newRequest(4);
+    const b = await newRequest(4);
+    const results = await Promise.allSettled([
+      createDispatch(dispatchInput(a.id, [{ requestItemId: a.itemId, quantity: 4 }])),
+      createDispatch(dispatchInput(b.id, [{ requestItemId: b.itemId, quantity: 4 }])),
+    ]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await onHand(echo.id)).toBe(1);
+    const txns = await prisma.stockTransaction.findMany({ where: { type: "DEDUCTION" } });
+    expect(txns).toHaveLength(1);
+    const issued = await prisma.requestItem.aggregate({ _sum: { issuedQty: true } });
+    expect(issued._sum.issuedQty).toBe(4);
+  });
+});
+
+// ───────────────────────────── Excel upload ─────────────────────────────
+
+async function filledTemplate(rows: (string | number | null)[][]): Promise<File> {
+  const colours = (await prisma.colour.findMany({ include: { series: true } })).map((c) => ({ id: c.id, name: c.name, code: c.code, seriesName: c.series.name }));
+  const buf = await buildRequestTemplate({ colours, sizes: ["5×10", "8×12"], thicknesses: ["20mm", "8mm"], finishes: ["Polish", "Leather"], blankRows: 30 });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as unknown as ArrayBuffer);
+  const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+  rows.forEach((r, i) => r.forEach((v, c) => (ws.getCell(5 + i, 2 + c).value = v)));
+  const out = Buffer.from(await wb.xlsx.writeBuffer());
+  return new File([out], "requests.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+describe("Excel upload", () => {
+  const goodRows = [
+    ["03-12-2026", "Acme Kitchens", "Ravi", "Echo White | Aurora | 1001", "5×10", "20mm", "Polish", 2, null],
+    ["03-12-2026", "Acme Kitchens", "Ravi", "3001", "8x12", "20mm", "Leather", 1, null],
+    ["03-12-2026", "Stone Co", "Meera", "Alabaster", "5×10", "20mm", "Polish", 3, null],
+  ];
+
+  it("imports one parent request per customer with a child line per colour/spec", async () => {
+    const file = await filledTemplate(goodRows);
+    const preview = await previewUpload(file);
+    expect(preview.rows).toHaveLength(3);
+    const res = await confirmUpload(file, { expectedHash: preview.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] });
+    expect(res.requestNos).toHaveLength(2);
+    expect(res.lines).toBe(3);
+    const reqs = await prisma.sampleRequest.findMany({ include: { items: true }, orderBy: { requestNo: "asc" } });
+    expect(reqs.map((r) => [r.customerName, r.items.length, r.source])).toEqual([
+      ["Acme Kitchens", 2, "UPLOAD"],
+      ["Stone Co", 1, "UPLOAD"],
+    ]);
+    const upload = await prisma.requestUpload.findFirstOrThrow();
+    expect(upload).toMatchObject({ totalRows: 3, importedRows: 3, requestCount: 2, status: "IMPORTED" });
+    // Uploading requests never touches stock.
+    expect(await prisma.stockTransaction.count()).toBe(0);
+  });
+
+  it("blocks importing the same file twice", async () => {
+    const file = await filledTemplate(goodRows);
+    const p = await previewUpload(file);
+    await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] });
+    const again = await previewUpload(file);
+    expect(again.alreadyImported).not.toBeNull();
+    await expect(confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] })).rejects.toThrow(/already imported/);
+    expect(await prisma.sampleRequest.count()).toBe(2);
+  });
+
+  it("refuses invalid rows until corrected or excluded — never silently skipped", async () => {
+    const file = await filledTemplate([...goodRows, ["03-12-2026", "Stone Co", "Meera", "Nonexistent", "5×10", "20mm", "Polish", 2, null]]);
+    const p = await previewUpload(file);
+    const base = { expectedHash: p.fileHash, excluded: [] as number[], acknowledgedDuplicates: [] as string[] };
+    await expect(confirmUpload(file, { ...base, corrections: {} })).rejects.toThrow(/row 8/);
+    expect(await prisma.sampleRequest.count()).toBe(0);
+
+    // Correct the colour by picking it, as the preview grid does.
+    const res = await confirmUpload(file, { ...base, corrections: { "8": { colourId: echo.id } } });
+    expect(res.lines).toBe(4);
+    const upload = await prisma.requestUpload.findFirstOrThrow();
+    expect(upload.correctedRows).toBe(1);
+  });
+
+  it("excluded rows are recorded, not imported", async () => {
+    const file = await filledTemplate([...goodRows, [null, null, null, "garbage", null, null, null, null, null]]);
+    const p = await previewUpload(file);
+    const res = await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [8], acknowledgedDuplicates: [] });
+    expect(res.lines).toBe(3);
+    const upload = await prisma.requestUpload.findFirstOrThrow();
+    expect(upload).toMatchObject({ totalRows: 4, excludedRows: 1, importedRows: 3 });
+  });
+
+  it("warns about a request already in the ERP and needs it acknowledged", async () => {
+    await createRequest({
+      requestDate: TODAY,
+      customerName: "Stone Co",
+      salesperson: "Meera",
+      source: "FORM",
+      lines: [{ colourId: alab.id, size: S5x10, thickness: T20, finish: POLISH, quantity: 3 }],
+    });
+    const file = await filledTemplate(goodRows);
+    const p = await previewUpload(file);
+    const keys = Object.keys(p.duplicates);
+    expect(keys).toHaveLength(1);
+    await expect(confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] })).rejects.toThrow(/already in the ERP/);
+    await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: keys });
+    expect(await prisma.sampleRequest.count()).toBe(3);
+  });
+
+  it("refuses if the file changed between preview and import", async () => {
+    const file = await filledTemplate(goodRows);
+    await expect(confirmUpload(file, { expectedHash: "0".repeat(64), corrections: {}, excluded: [], acknowledgedDuplicates: [] })).rejects.toThrow(/changed/);
+  });
+});
+
+describe("request list", () => {
+  it("lists latest first and filters by availability", async () => {
+    await addStock("1001", "5x10", 2);
+    const a = await newRequest(1);
+    const b = await newRequest(5);
+    const all = await listRequests({});
+    expect(all.rows.map((r) => r.id)).toEqual([b.id, a.id]);
+    const short = await listRequests({ availability: "SHORT" });
+    expect(short.rows.map((r) => r.id)).toEqual([b.id]);
+  });
+});

@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #eef1f4;
+  --fg: #0f1720;
+  /* Light-only, like the other Pacific ERPs: stops dark-mode devices from
+     darkening form controls on their own. */
+  color-scheme: light;
+}
+
+html, body { max-width: 100vw; }
+body { overflow-x: clip; }
+
+body {
+  background:
+    radial-gradient(1200px 600px at 100% -10%, rgba(15,76,92,0.06), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(15,76,92,0.05), transparent 55%),
+    var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+table { font-variant-numeric: tabular-nums; }
+
+/* Tablets: 16px fields stop zoom-on-focus; comfortable tap targets. */
+@media screen and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; min-height: 42px; }
+  button { min-height: 40px; }
+}
+
+@layer components {
+  .card { @apply rounded-card border border-gray-200/80 bg-white shadow-sm; }
+  .label { @apply mb-1 block text-xs font-medium text-gray-600; }
+  .input {
+    @apply block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 disabled:bg-gray-100 disabled:text-gray-500;
+  }
+  .input[aria-invalid="true"] { @apply border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-red-100; }
+  .input-sm { @apply px-2 py-1.5 text-sm; }
+  .field-error { @apply mt-1 text-xs text-red-600; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
+  .btn-secondary { @apply btn border border-gray-300 bg-white text-gray-700 hover:bg-gray-50; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .btn-ghost { @apply btn bg-transparent text-gray-600 shadow-none hover:bg-gray-100; }
+  .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+  .th { @apply whitespace-nowrap bg-gray-50 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500; }
+  .td { @apply px-3 py-2.5 align-top text-sm text-gray-800; }
+  .num { @apply text-right tabular-nums; }
+}

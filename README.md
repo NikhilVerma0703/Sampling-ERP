@@ -1,0 +1,189 @@
+# Sampling ERP
+
+Sample management for a quartz / slabs / tiles business: sample stock, sample requests (entered on a form or uploaded from Excel), live stock availability, and dispatch tracking.
+
+Phase 1 has a single user, the **Sampling In-charge**, and no login.
+
+**Stack:** Next.js 15 (App Router), React 19, TypeScript, Tailwind, PostgreSQL + Prisma, React Hook Form + Zod, TanStack Table, Recharts, ExcelJS, pdf-lib, Sonner, Lucide.
+
+---
+
+## 1. Run it locally
+
+### Requirements
+
+- Node.js 20.12 or newer (developed on Node 24)
+- PostgreSQL 14 or newer, running on this machine
+
+### First-time setup
+
+From the project folder, run:
+
+```powershell
+npm install
+```
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Open `.env` and fill in your PostgreSQL password in `DATABASE_URL` and `DIRECT_URL`. Locally, both point to the same database. Then create the database:
+
+```powershell
+createdb -U postgres sampling_erp
+```
+
+Create the tables. This also applies the database safety rules: stock can't go negative, issued quantity can't exceed requested, and the same file can't be imported twice.
+
+```powershell
+npm run db:deploy
+```
+
+Add the standard sizes, thicknesses and finishes:
+
+```powershell
+npm run db:seed
+```
+
+Load your colours from the colour master Excel. Run it first without `--apply` to preview, then again with `--apply` to import:
+
+```powershell
+npm run import:colours -- "C:\Users\User\Downloads\PACIFIC Colors _ Master Sheet.xlsx"
+```
+
+```powershell
+npm run import:colours -- "C:\Users\User\Downloads\PACIFIC Colors _ Master Sheet.xlsx" --apply
+```
+
+You can also import from the **Colour Master** page, which shows every row and lets you choose what to import.
+
+### Start the app
+
+```powershell
+npm run dev
+```
+
+Open http://localhost:3400.
+
+### Everyday commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server on port 3400 |
+| `npm run build` then `npm start` | Production build and server |
+| `npm run typecheck` | TypeScript check |
+| `npm test` | Unit tests (no database needed) |
+| `npm run test:db` | Database workflow tests (needs `TEST_DATABASE_URL`, see below) |
+| `npm run db:studio` | Browse the database in Prisma Studio |
+| `npm run db:migrate` | Create a new migration after changing `prisma/schema.prisma` (development only) |
+
+---
+
+## 2. How it works
+
+### Pages
+
+| Page | Purpose |
+|---|---|
+| **Dashboard** | Pending requests, open lines with shortages, stock totals, requests per week, recent movements and uploads. |
+| **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
+| **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). |
+| **Request Management** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
+| **Request detail** | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF), see the change history. |
+| **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Reorder levels and Excel export. |
+| **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
+| **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
+| **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
+| **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
+
+### Request IDs
+
+Each submission becomes **one parent request** (`SR-2026-00001`) with **one child line per colour + specification**. In an upload, rows with the same *Date + Customer + Salesperson* make one request.
+
+### Excel upload rules
+
+- The file must be the request template. Missing columns are named in the error.
+- Every row that has data is shown. Nothing is skipped silently: blank rows are counted and reported.
+- Each row is checked for a known colour, valid size / thickness / finish, a whole-number quantity, the date, customer and salesperson.
+- Colours are matched by any of these: the dropdown label (`Name | Series | Code`), the code alone, the name, or an alternative name (for example "Lagoon / Cielo" matches "Cielo"). Unknown names get "Did you mean…" suggestions. A name that exists in two series must include the series.
+- Spellings are normalised: `5 X 10`, `10x5` and `5*10"` all become **5×10**, `2cm` becomes **20mm**, and `polished` becomes **Polish**. New sizes or finishes are allowed but flagged.
+- Duplicate lines within a request are errors.
+- If an identical request is already in the ERP, you are warned and must confirm before importing it.
+- Rows can be corrected or excluded in the browser. The server re-reads the original file at import time and re-checks everything. The original and corrected values are both kept in the upload history.
+- The same file can't be imported twice. This is enforced by a database rule on the file's fingerprint.
+
+### Stock safety
+
+- **Stock changes only through stock entries (additions and adjustments) and dispatches.** Creating, uploading or editing a request never changes stock.
+- A **dispatch** is the explicit confirmation that samples were physically issued. It runs in one database transaction:
+  - Each line can only be issued up to its outstanding quantity.
+  - Each stock balance can only drop to zero, never below. The check happens inside the database update itself, so two people issuing the last pieces at the same moment can't both succeed.
+  - Every deduction writes a ledger row linked to the dispatch and request.
+  - If anything fails, nothing is changed.
+- Double clicks and resubmits are harmless. Each dispatch carries a unique key, so a repeat returns the first dispatch and deducts nothing.
+- PostgreSQL CHECK constraints back up the application rules: no negative stock, issued ≤ requested, and ledger rows must balance.
+- Availability is **always calculated live** from current stock (Available / Partial / Unavailable / Issued). It is never stored, so it can't go stale.
+
+---
+
+## 3. Tests
+
+`npm test` covers:
+- size, thickness, finish, quantity and date parsing
+- colour matching and suggestions
+- availability calculation
+- upload row validation, grouping and duplicate detection
+- the Excel template → filled → parsed round trip
+- colour-master parsing
+
+`npm run test:db` runs the real workflows against PostgreSQL:
+- stock additions and adjustments
+- availability changes
+- dispatch deduction, partial dispatch, over-issue and no-stock refusals
+- repeated and parallel dispatch submits
+- two requests racing for the last pieces
+- Excel import, duplicate-file block, corrections, exclusions and duplicate-request confirmation
+
+It needs a **separate** database in `.env`:
+
+```
+TEST_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/sampling_erp_test?schema=public"
+```
+
+The database is created and migrated automatically. The tests **wipe it** on every run, so they refuse to run unless the database name ends in `_test` and differs from `DATABASE_URL`.
+
+---
+
+## 4. Production on Neon
+
+1. Create a Neon project and database.
+2. In the production environment, set two connection strings:
+   - `DATABASE_URL`: the **pooled** connection string (host contains `-pooler`), with `?sslmode=require`.
+   - `DIRECT_URL`: the **direct** connection string. Prisma uses it for migrations.
+3. Apply the migrations once: `npm run db:deploy`.
+4. Seed the specs: `npm run db:seed`.
+5. Import the colours: `npm run import:colours -- "<file>" --apply`, or use the Colour Master page.
+6. Build and start: `npm run build`, then `npm start`. Or deploy to any Node host that runs Next.js.
+
+Not included yet, by design: Docker, authentication, multiple users and roles. The code is split into domain, Excel, server and UI layers so these can be added later without rework.
+
+---
+
+## 5. Project layout
+
+```
+prisma/
+  schema.prisma          data model
+  migrations/            SQL migrations (incl. CHECK constraints)
+  seed.ts                standard sizes / thicknesses / finishes
+scripts/import-colours.ts
+src/
+  app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF)
+  components/            UI by module: colours, requests, uploads, inventory, dashboard, ui
+  lib/domain/            pure business rules: normalisation, dates, colour matching, availability, row validation
+  lib/excel/             template builders and parsers (requests, stock, colour master)
+  lib/server/            database services: colours, inventory, requests, uploads, dashboard
+  lib/validation/        Zod schemas shared by forms and server actions
+tests/unit/              no database
+tests/integration/       real PostgreSQL (TEST_DATABASE_URL)
+```
