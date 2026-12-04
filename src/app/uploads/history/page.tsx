@@ -19,7 +19,7 @@ export default async function UploadHistoryPage({ searchParams }: { searchParams
         title="Upload History"
         description="Every imported request file, with its original rows, corrections and exclusions."
       />
-      <SectionTabs section="requests" />
+      <SectionTabs section="intake" />
       <div className="card overflow-hidden">
         {data.rows.length === 0 ? (
           <EmptyState title="No uploads yet" description="Imported request files will be listed here." />

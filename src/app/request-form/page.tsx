@@ -23,7 +23,7 @@ export default async function RequestFormPage() {
           </a>
         }
       />
-      <SectionTabs section="requests" />
+      <SectionTabs section="intake" />
       {colours.length === 0 ? (
         <div className="card">
           <EmptyState

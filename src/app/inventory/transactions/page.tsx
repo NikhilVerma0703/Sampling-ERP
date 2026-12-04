@@ -118,7 +118,11 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
                         {t.request.requestNo}
                       </Link>
                     )}
-                    {t.dispatch && <span className="block text-gray-600">{t.dispatch.dispatchNo}</span>}
+                    {t.dispatch && (
+                      <Link href={`/dispatches?q=${encodeURIComponent(t.dispatch.dispatchNo)}`} className="block text-gray-600 hover:text-brand hover:underline">
+                        {t.dispatch.dispatchNo}
+                      </Link>
+                    )}
                     {t.stockEntry && (
                       <span className="block text-gray-600">
                         {t.stockEntry.entryNo} · {STOCK_ENTRY_KIND_LABEL[t.stockEntry.kind]}

@@ -16,3 +16,11 @@ export function transportSummary(v: TransportValue): string {
   if (v.transportMode === "OTHER") return v.transportOther || label;
   return label;
 }
+
+/** The tracking number, person or description that goes with the mode, if any. */
+export function transportDetail(v: TransportValue): string | null {
+  if (v.transportMode === "COURIER") return v.trackingNumber;
+  if (v.transportMode === "BY_HAND") return v.handPersonName;
+  if (v.transportMode === "OTHER") return v.transportOther;
+  return null;
+}
