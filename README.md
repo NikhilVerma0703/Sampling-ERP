@@ -173,7 +173,7 @@ So Requested = Issued + Pending + Closed without issue, always.
 - A request is counted once however many lines it has (`COUNT(DISTINCT)`); pieces are summed line by line. With a colour or series filter, only the matching lines' pieces count.
 - Totals of percentage columns are recomputed from the summed pieces, never averaged.
 
-**Charts** (each has a Chart / Table switch, legend and tooltips): request trend by day / week / month (requested vs issued pieces, empty periods shown as zero); top 10 most requested colours by pieces; salesperson performance (pieces requested vs issued, or request counts); request status distribution (Pending / Completed / Dispatched, plus Other if any).
+**Charts** (each has a Chart / Table switch, legend and tooltips): request trend by day / week / month (switch between pieces requested vs issued and the number of requests; empty periods shown as zero); top 10 most requested colours by pieces; salesperson performance (pieces requested vs issued, or request counts); request status distribution (Pending / Completed / Dispatched, plus Other if any).
 
 **Reports** (search, click-to-sort columns, paging, totals row):
 

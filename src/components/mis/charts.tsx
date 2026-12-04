@@ -159,20 +159,34 @@ type TrendPoint = { bucket: string; requests: number; requested: number; issued:
 
 export function TrendChart({ points, granularity, adjusted }: { points: TrendPoint[]; granularity: Granularity; adjusted: boolean }) {
   const { update } = useQueryUpdater();
+  // Sample demand (pieces) or request volume (number of requests): one unit per chart, never two axes.
+  const [metric, setMetric] = useState<"pieces" | "requests">("pieces");
   const data = points.map((p) => ({ ...p, ...bucketLabels(p.bucket, granularity) }));
   const any = points.some((p) => p.requests > 0);
   const totalReq = points.reduce((s, p) => s + p.requests, 0);
+  const per = granularity === "day" ? "day" : granularity;
   return (
     <ChartCard
       title="Request trends"
-      subtitle={`Pieces requested and issued per ${granularity === "day" ? "day" : granularity}, by request date · ${n(totalReq)} request${totalReq === 1 ? "" : "s"}`}
+      subtitle={`${metric === "pieces" ? "Pieces requested and issued" : "Requests received"} per ${per}, by request date · ${n(totalReq)} request${totalReq === 1 ? "" : "s"}`}
       actions={
-        <Segmented
-          label="Trend period"
-          value={granularity}
-          onChange={(g) => update({ g })}
-          options={(["day", "week", "month"] as const).map((g) => ({ value: g, label: GRANULARITY_LABEL[g] }))}
-        />
+        <>
+          <Segmented
+            label="Trend period"
+            value={granularity}
+            onChange={(g) => update({ g })}
+            options={(["day", "week", "month"] as const).map((g) => ({ value: g, label: GRANULARITY_LABEL[g] }))}
+          />
+          <Segmented
+            label="Trend metric"
+            value={metric}
+            onChange={(v) => setMetric(v as "pieces" | "requests")}
+            options={[
+              { value: "pieces", label: "Pieces" },
+              { value: "requests", label: "Requests" },
+            ]}
+          />
+        </>
       }
       table={{
         columns: [{ label: granularity === "day" ? "Day" : granularity === "week" ? "Week starting" : "Month" }, { label: "Requests", numeric: true }, { label: "Requested (pcs)", numeric: true }, { label: "Issued (pcs)", numeric: true }],
@@ -184,7 +198,7 @@ export function TrendChart({ points, granularity, adjusted }: { points: TrendPoi
         <Empty text="No requests in this period" />
       ) : (
         <>
-          <Legend items={[{ label: "Requested (pcs)", color: COLOR.requested }, { label: "Issued (pcs)", color: COLOR.issued }]} />
+          {metric === "pieces" && <Legend items={[{ label: "Requested (pcs)", color: COLOR.requested }, { label: "Issued (pcs)", color: COLOR.issued }]} />}
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data} margin={{ top: 4, right: 4, left: -12, bottom: 0 }} barGap={2} barCategoryGap="20%">
@@ -197,15 +211,21 @@ export function TrendChart({ points, granularity, adjusted }: { points: TrendPoi
                     <TipBox
                       title={d.long}
                       rows={[
-                        { label: "Requested", value: `${n(d.requested)} pcs`, color: COLOR.requested },
-                        { label: "Issued", value: `${n(d.issued)} pcs`, color: COLOR.issued },
-                        { label: "Requests", value: n(d.requests) },
+                        { label: "Requests", value: n(d.requests), color: metric === "requests" ? COLOR.requested : undefined },
+                        { label: "Requested", value: `${n(d.requested)} pcs`, color: metric === "pieces" ? COLOR.requested : undefined },
+                        { label: "Issued", value: `${n(d.issued)} pcs`, color: metric === "pieces" ? COLOR.issued : undefined },
                       ]}
                     />
                   ))}
                 />
-                <Bar dataKey="requested" name="Requested (pcs)" fill={COLOR.requested} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                <Bar dataKey="issued" name="Issued (pcs)" fill={COLOR.issued} radius={[4, 4, 0, 0]} maxBarSize={24} />
+                {metric === "pieces" ? (
+                  [
+                    <Bar key="r" dataKey="requested" name="Requested (pcs)" fill={COLOR.requested} radius={[4, 4, 0, 0]} maxBarSize={24} />,
+                    <Bar key="i" dataKey="issued" name="Issued (pcs)" fill={COLOR.issued} radius={[4, 4, 0, 0]} maxBarSize={24} />,
+                  ]
+                ) : (
+                  <Bar dataKey="requests" name="Requests" fill={COLOR.requested} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>
