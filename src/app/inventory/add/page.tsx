@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { StockEntryForm } from "@/components/inventory/StockEntryForm";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { StockTabs } from "@/components/inventory/StockTabs";
 import { StockUpload } from "@/components/inventory/StockUpload";
 import { PageHeader } from "@/components/ui/basics";
@@ -16,9 +17,9 @@ export default async function AddStockPage() {
     <>
       <PageHeader
         title="Add / Adjust Stock"
-        breadcrumb={[{ href: "/inventory", label: "Stock Balance" }]}
         description="Opening stock, new samples received, and corrections. New colours, sizes, thicknesses and finishes can be introduced here. Issues to customers are recorded from a request (Dispatch), not here."
       />
+      <SectionTabs section="inventory" />
       <StockTabs
         manual={<StockEntryForm colours={colours} series={series} specs={specs} stock={stock} today={today} />}
         upload={<StockUpload colours={colours} today={today} />}

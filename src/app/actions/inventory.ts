@@ -7,7 +7,7 @@ import { validateStockRows, type StockRowInput, type StockRowResult } from "@/li
 import { parseStockWorkbook } from "@/lib/excel/stock-excel";
 import { fileHash, listColours } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
-import { createStockEntry, setReorderLevel } from "@/lib/server/inventory";
+import { createStockEntry } from "@/lib/server/inventory";
 import { BusinessError, fail, ok, type ActionResult } from "@/lib/server/result";
 import { listSpecOptions } from "@/lib/server/specs";
 import { isoDate, stockEntrySchema, zodFieldErrors } from "@/lib/validation/schemas";
@@ -16,7 +16,7 @@ function revalidateStock() {
   revalidatePath("/inventory");
   revalidatePath("/inventory/transactions");
   revalidatePath("/requests");
-  revalidatePath("/");
+  revalidatePath("/mis", "layout");
 }
 
 export async function createStockEntryAction(
@@ -103,16 +103,6 @@ export async function confirmStockUploadAction(form: FormData): Promise<ActionRe
     });
     revalidateStock();
     return ok(res, `${res.entryNo} saved — ${res.lines} line(s), ${res.added} pcs added`);
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-export async function setReorderLevelAction(stockItemId: string, level: number | null): Promise<ActionResult> {
-  try {
-    await setReorderLevel(stockItemId, level);
-    revalidatePath("/inventory");
-    return ok(undefined, "Reorder level saved");
   } catch (e) {
     return fail(e);
   }

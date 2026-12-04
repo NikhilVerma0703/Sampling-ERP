@@ -32,7 +32,7 @@ function spec(s: { size: string; thickness: string; finish: string }) {
 
 function revalidateRequests(id?: string) {
   revalidatePath("/requests");
-  revalidatePath("/");
+  revalidatePath("/mis", "layout");
   revalidatePath("/inventory");
   if (id) revalidatePath(`/requests/${id}`);
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FileSpreadsheet, Upload } from "lucide-react";
+import { FileSpreadsheet } from "lucide-react";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { RequestForm } from "@/components/requests/RequestForm";
 import { EmptyState, PageHeader } from "@/components/ui/basics";
 import { todayIso } from "@/lib/domain/dates";
@@ -17,16 +18,12 @@ export default async function RequestFormPage() {
         title="Sampling Request Form"
         description="Enter a request received by phone or email, or prepare a filled Excel form. Salespersons use the downloadable Excel template — the same structure, one row per colour and specification."
         actions={
-          <>
-            <a href="/api/templates/request" className="btn-secondary">
-              <FileSpreadsheet className="h-4 w-4" /> Excel template
-            </a>
-            <Link href="/uploads" className="btn-secondary">
-              <Upload className="h-4 w-4" /> Upload filled form
-            </Link>
-          </>
+          <a href="/api/templates/request" className="btn-secondary">
+            <FileSpreadsheet className="h-4 w-4" /> Excel template
+          </a>
         }
       />
+      <SectionTabs section="requests" />
       {colours.length === 0 ? (
         <div className="card">
           <EmptyState

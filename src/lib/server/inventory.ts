@@ -18,9 +18,6 @@ import { prisma, type Tx } from "./db";
 import { BusinessError } from "./result";
 import { listSpecOptions, resolveSpec } from "./specs";
 
-/** Statuses whose un-issued quantities count as open demand on stock. */
-export const OPEN_REQUEST_STATUSES = ["PENDING", "OTHER"] as const;
-
 export async function findOrCreateStockItem(
   tx: Tx,
   ids: { colourId: string; sizeId: string; thicknessId: string; finishId: string },
@@ -166,14 +163,6 @@ export async function createStockEntry(input: StockEntryInput) {
   );
 }
 
-export async function setReorderLevel(stockItemId: string, level: number | null) {
-  if (level != null && (!Number.isInteger(level) || level < 0)) throw new BusinessError("Reorder level must be a whole number ≥ 0");
-  await prisma.$transaction(async (tx) => {
-    await tx.stockItem.update({ where: { id: stockItemId }, data: { reorderLevel: level } });
-    await audit(tx, "StockItem", stockItemId, "reorder-level", { level });
-  });
-}
-
 // ─────────────────────────────── Queries ───────────────────────────────
 
 export type StockListParams = {
@@ -182,7 +171,7 @@ export type StockListParams = {
   sizeId?: string;
   thicknessId?: string;
   finishId?: string;
-  stock?: "in" | "out" | "low" | "short";
+  stock?: "in" | "out" | "short";
   sort?: string;
   dir?: "asc" | "desc";
   page?: number;
@@ -200,7 +189,6 @@ export type StockRow = {
   thickness: string;
   finish: string;
   quantity: number;
-  reorderLevel: number | null;
   /** Un-issued quantity on open (Pending / Other) requests for this exact combination. */
   openDemand: number;
   /** quantity − openDemand (can be negative = shortage against open requests). */
@@ -266,8 +254,8 @@ export async function listStock(params: StockListParams) {
     finish: true,
   } as const;
 
-  // "low" and "short" depend on computed values, so they are filtered after loading.
-  const computed = params.stock === "low" || params.stock === "short";
+  // "short" depends on open demand, so it is filtered after loading.
+  const computed = params.stock === "short";
   const [items, total, demand] = await Promise.all([
     prisma.stockItem.findMany({ where, include, orderBy, ...(computed ? {} : { skip: (page - 1) * pageSize, take: pageSize }) }),
     computed ? Promise.resolve(0) : prisma.stockItem.count({ where }),
@@ -287,7 +275,6 @@ export async function listStock(params: StockListParams) {
       thickness: s.thickness.value,
       finish: s.finish.value,
       quantity: s.quantity,
-      reorderLevel: s.reorderLevel,
       openDemand: d,
       free: s.quantity - d,
       updatedAt: s.updatedAt,
@@ -295,9 +282,7 @@ export async function listStock(params: StockListParams) {
   });
   let count = total;
   if (computed) {
-    rows = rows.filter((r) =>
-      params.stock === "low" ? r.reorderLevel != null && r.quantity <= r.reorderLevel : r.free < 0,
-    );
+    rows = rows.filter((r) => r.free < 0);
     count = rows.length;
     rows = rows.slice((page - 1) * pageSize, page * pageSize);
   }

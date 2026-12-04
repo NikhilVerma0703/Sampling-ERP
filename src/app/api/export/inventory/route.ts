@@ -40,9 +40,8 @@ export async function GET(req: NextRequest) {
       { header: "Balance (pcs)", width: 13, numFmt: "#,##0" },
       { header: "Open demand", width: 13, numFmt: "#,##0" },
       { header: "Free after demand", width: 16, numFmt: "#,##0" },
-      { header: "Reorder level", width: 13 },
     ],
-    rows.map((r) => [r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free, r.reorderLevel]),
+    rows.map((r) => [r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free]),
   );
   return new NextResponse(new Uint8Array(buf), {
     headers: {

@@ -6,7 +6,6 @@ import {
   applyMasterImport,
   createColour,
   fileHash,
-  listColours,
   planMasterImport,
   updateColour,
   type ColourDto,
@@ -72,9 +71,4 @@ export async function applyMasterAction(form: FormData): Promise<ActionResult<{ 
   } catch (e) {
     return fail(e);
   }
-}
-
-/** Fresh colour list for client pickers (e.g. after adding a colour elsewhere). */
-export async function coloursForPickerAction(): Promise<ColourDto[]> {
-  return listColours();
 }

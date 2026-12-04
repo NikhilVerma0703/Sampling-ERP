@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Download, History as HistoryIcon, Truck } from "lucide-react";
 import { HistorySearchForm } from "@/components/history/HistorySearchForm";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { Badge, EmptyState, PageHeader, StatusBadge } from "@/components/ui/basics";
 import { Pagination } from "@/components/ui/ListControls";
 import { formatDay } from "@/lib/domain/dates";
@@ -36,6 +37,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
           ) : null
         }
       />
+      <SectionTabs section="requests" />
       <HistorySearchForm key={qs} initial={p} customers={names.customers} salespersons={names.salespersons} />
 
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm">

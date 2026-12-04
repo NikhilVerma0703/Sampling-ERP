@@ -90,8 +90,3 @@ export function formatDateTime(value: Date | string | null | undefined): string 
   if (!value) return "—";
   return format(new Date(value), "dd MMM yyyy, h:mm a");
 }
-
-export function formatQty(n: number | null | undefined): string {
-  if (n == null) return "—";
-  return n.toLocaleString("en-IN");
-}

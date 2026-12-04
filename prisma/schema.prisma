@@ -120,7 +120,7 @@ model StockItem {
   finish      SpecOption @relation("StockFinish", fields: [finishId], references: [id], onDelete: Restrict)
   /// Current balance in pieces. CHECK (quantity >= 0) in the migration.
   quantity    Int        @default(0)
-  /// Optional: warn on the dashboard when the balance falls to or below this.
+  /// No longer used by the app (the reorder-level feature was removed). Kept so no migration is needed; always null.
   reorderLevel Int?      @map("reorder_level")
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")

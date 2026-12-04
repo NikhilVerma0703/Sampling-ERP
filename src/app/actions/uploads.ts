@@ -39,7 +39,7 @@ export async function confirmUploadAction(form: FormData): Promise<ActionResult<
     });
     revalidatePath("/requests");
     revalidatePath("/uploads");
-    revalidatePath("/");
+    revalidatePath("/mis", "layout");
     return ok(res, `Imported ${res.requestNos.length} request(s) with ${res.lines} line(s)`);
   } catch (e) {
     return fail(e);

@@ -8,11 +8,6 @@ export const STANDARD_FINISHES = ["Polish", "Leather", "Honed", "Suede"] as cons
 
 export type SpecKindName = "SIZE" | "THICKNESS" | "FINISH";
 
-export const SPEC_KIND_LABEL: Record<SpecKindName, string> = {
-  SIZE: "Size (inches)",
-  THICKNESS: "Thickness",
-  FINISH: "Finish Type",
-};
 
 export const REQUEST_STATUSES = ["PENDING", "COMPLETED", "DISPATCHED", "OTHER"] as const;
 export type RequestStatusName = (typeof REQUEST_STATUSES)[number];

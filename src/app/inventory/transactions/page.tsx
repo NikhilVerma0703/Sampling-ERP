@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { Badge, PageHeader } from "@/components/ui/basics";
 import { ClearFilters, DateFilter, FilterSelect, Pagination, SearchBox } from "@/components/ui/ListControls";
 import { STOCK_ENTRY_KIND_LABEL, STOCK_TXN_LABEL } from "@/lib/domain/constants";
@@ -33,7 +34,6 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     <>
       <PageHeader
         title="Stock Transactions"
-        breadcrumb={[{ href: "/inventory", label: "Stock Balance" }]}
         description={
           item ? (
             <>
@@ -49,6 +49,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           )
         }
       />
+      <SectionTabs section="inventory" />
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
           <SearchBox placeholder="Colour, code, SR / DS / SE no., remarks…" />

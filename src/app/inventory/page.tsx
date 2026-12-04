@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Boxes, Download, PackagePlus } from "lucide-react";
+import { Boxes, Download } from "lucide-react";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { StockTable } from "@/components/inventory/StockTable";
 import { PageHeader, StatCard } from "@/components/ui/basics";
 import { listSeries } from "@/lib/server/colours";
@@ -42,16 +42,12 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         title="Stock Balance"
         description="One balance per Series + Code + Colour + Size + Thickness + Finish. Open demand = pieces still to issue on Pending / Other requests."
         actions={
-          <>
-            <a href={`/api/export/inventory?${exportQs}`} className="btn-secondary">
-              <Download className="h-4 w-4" /> Export Excel
-            </a>
-            <Link href="/inventory/add" className="btn-primary">
-              <PackagePlus className="h-4 w-4" /> Add / Adjust Stock
-            </Link>
-          </>
+          <a href={`/api/export/inventory?${exportQs}`} className="btn-secondary">
+            <Download className="h-4 w-4" /> Export Excel
+          </a>
         }
       />
+      <SectionTabs section="inventory" />
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <StatCard label="Total pieces in stock" value={(totals._sum.quantity ?? 0).toLocaleString("en-IN")} icon={<Boxes className="h-5 w-5" />} />
         <StatCard label="Stock combinations" value={totals._count._all.toLocaleString("en-IN")} hint="colour + size + thickness + finish" />

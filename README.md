@@ -83,20 +83,23 @@ Open http://localhost:3400.
 
 ### Pages
 
-| Page | Purpose |
-|---|---|
-| **Dashboard** | Pending requests, open lines with shortages, stock totals, requests per week, recent movements and uploads. |
-| **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
-| **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
-| **Request Management** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
-| **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
-| **Request detail** | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
-| **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Reorder levels and Excel export. |
-| **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
-| **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
-| **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
-| **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
-| **Sampling MIS & Reports** | Five KPIs, four charts and five analytical reports (colour, series, customer, salesperson, stock movement & shortage), all following one set of filters, with Excel and PDF export. See below. |
+The sidebar has four entries: **Requests**, **Inventory**, **Sampling MIS & Reports** and **Colour Master**. The pages of each are tabs along the top of the page; every page keeps its own URL. Opening the app (`/`) goes to **Sampling MIS & Reports → KPIs & Charts**.
+
+The grouping lives in one file, `src/components/layout/navigation.ts`: to add a page to a section, add its tab there.
+
+| Sidebar entry | Tab | Purpose |
+|---|---|---|
+| Requests | **Request Management** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
+|  | **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
+|  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
+|  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
+|  | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
+|  | Request detail (opened from a request) | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
+| Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Filters and Excel export. |
+|  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
+|  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
+| Sampling MIS & Reports | KPIs & Charts + 5 reports | Five KPIs, four charts and five analytical reports (colour, series, customer, salesperson, stock movement & shortage), all following one set of filters, with Excel and PDF export. See below. |
+| Colour Master | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
 
 ### Request IDs
 
@@ -146,7 +149,7 @@ Shown on the upload preview (straight after the file is read) and on every reque
 
 ### Sampling MIS & Reports
 
-Sidebar section **Sampling MIS & Reports**: *KPIs & Charts* (`/mis`) and five reports (`/mis/reports/<name>`). Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
+Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and the five reports (`/mis/reports/<name>`). Switching tabs keeps the filters. Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
 
 **Filters** (one bar, shared by every MIS page and kept in the URL, so a filtered view can be bookmarked):
 - Period: Today, Yesterday, This Week (Monday–Sunday), This Month (default), Last Month, This Quarter, This Year (calendar quarters and year), All Time, or a Custom Date Range. "Today" is India time.
@@ -184,7 +187,7 @@ So Requested = Issued + Pending + Closed without issue, always.
 
 **Exports:** every report has **Excel** and **PDF** buttons. The file contains exactly what the screen shows: the same filters, report option, search and sort, the applied filters written at the top, a totals row, and the counting notes. PDFs are A4 landscape with the header repeated on each page. A report stops at 5,000 rows and says so.
 
-To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options, notes) and one loader in `src/lib/server/mis/reports.ts`. The report screen, its tab and both exports follow automatically; add its sidebar link in `src/components/layout/Sidebar.tsx`.
+To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options, notes) and one loader in `src/lib/server/mis/reports.ts`. The report screen, its tab and both exports follow automatically.
 
 ---
 
@@ -247,12 +250,12 @@ prisma/
 scripts/import-colours.ts
 src/
   app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF, MIS exports)
-  components/            UI by module: colours, requests, uploads, inventory, stock, history, dashboard, mis, ui
+  components/            UI by module: colours, requests, uploads, inventory, stock, history, mis, layout, ui
   lib/domain/            pure business rules: normalisation, dates, colour matching, availability, stock options, row validation,
                          MIS periods and filters (mis.ts), report catalogue (mis-reports.ts), table search/sort/totals (report-table.ts)
   lib/excel/             template builders and parsers (requests, stock, colour master), MIS report workbook
   lib/pdf/               MIS report PDF
-  lib/server/            database services: colours, inventory, requests, uploads, stock options, history, dashboard
+  lib/server/            database services: colours, inventory, requests, uploads, stock options, history
   lib/server/mis/        MIS queries: shared filter SQL (scope), KPIs and charts (dashboard), reports, export builder
   lib/validation/        Zod schemas shared by forms and server actions
 tests/unit/              no database

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Upload } from "lucide-react";
+import { SectionTabs } from "@/components/layout/SectionTabs";
 import { Badge, EmptyState, PageHeader } from "@/components/ui/basics";
 import { Pagination } from "@/components/ui/ListControls";
 import { formatDateTime } from "@/lib/domain/dates";
@@ -17,14 +17,9 @@ export default async function UploadHistoryPage({ searchParams }: { searchParams
     <>
       <PageHeader
         title="Upload History"
-        breadcrumb={[{ href: "/uploads", label: "Request Upload" }]}
         description="Every imported request file, with its original rows, corrections and exclusions."
-        actions={
-          <Link href="/uploads" className="btn-primary">
-            <Upload className="h-4 w-4" /> New upload
-          </Link>
-        }
       />
+      <SectionTabs section="requests" />
       <div className="card overflow-hidden">
         {data.rows.length === 0 ? (
           <EmptyState title="No uploads yet" description="Imported request files will be listed here." />

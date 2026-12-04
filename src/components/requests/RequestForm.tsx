@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useFieldArray, useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Copy, Download, FileSpreadsheet, Plus, Save, Trash2, X } from "lucide-react";
+import { Copy, Download, Plus, Save, Trash2, X } from "lucide-react";
 import { createRequestAction } from "@/app/actions/requests";
 import { AddColourDialog } from "@/components/colours/AddColourDialog";
 import { ColourMultiSelect } from "@/components/colours/ColourMultiSelect";
@@ -231,9 +231,6 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
       </Card>
 
       <div className="sticky bottom-0 z-20 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
-        <a href="/api/templates/request" className="btn-ghost mr-auto">
-          <FileSpreadsheet className="h-4 w-4" /> Download blank Excel template
-        </a>
         <button type="button" className="btn-secondary" onClick={downloadExcel} disabled={downloading || fields.length === 0}>
           <Download className="h-4 w-4" /> {downloading ? "Preparing…" : "Download as Excel"}
         </button>

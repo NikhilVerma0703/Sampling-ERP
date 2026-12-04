@@ -117,11 +117,6 @@ export function normaliseSpec(kind: SpecKindName, raw: string | null | undefined
   return normaliseFinish(raw);
 }
 
-/** Key that identifies one inventory combination: colour + size + thickness + finish. */
-export function comboKey(colourId: string, sizeKey: string, thicknessKey: string, finishKey: string): string {
-  return `${colourId}|${sizeKey}|${thicknessKey}|${finishKey}`;
-}
-
 /**
  * Parses a whole-number quantity. Accepts 10, "10", "10.0", " 1,000 ".
  * Rejects fractions, zero, negatives and text such as "10 pcs" — a wrong

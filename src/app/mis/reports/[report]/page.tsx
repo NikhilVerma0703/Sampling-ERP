@@ -38,7 +38,6 @@ export default async function ReportPage({ params, searchParams }: Props) {
       <PageHeader
         title={meta.title}
         description={meta.description}
-        breadcrumb={[{ href: `/mis${misQuery(f).toString() ? `?${misQuery(f)}` : ""}`, label: "Sampling MIS & Reports" }]}
       />
       <MisTabs />
       <MisFilterBar lookups={lookups} range={{ from: f.from, to: f.to }} description={describeFilters(f, names)} />
