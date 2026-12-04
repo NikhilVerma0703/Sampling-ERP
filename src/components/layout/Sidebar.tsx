@@ -6,15 +6,21 @@ import { useState } from "react";
 import {
   ArrowLeftRight,
   Boxes,
+  ChartColumn,
   ClipboardList,
+  Droplet,
   FilePlus2,
   History,
+  Layers,
   LayoutDashboard,
   Menu,
   Palette,
   PackagePlus,
+  PackageSearch,
   Search,
   Upload,
+  UserRound,
+  Users,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,6 +47,17 @@ const NAV: { title: string; items: { href: string; label: string; icon: React.Co
     ],
   },
   {
+    title: "Sampling MIS & Reports",
+    items: [
+      { href: "/mis", label: "KPIs & Charts", icon: ChartColumn },
+      { href: "/mis/reports/colours", label: "Colour-wise Analysis", icon: Droplet },
+      { href: "/mis/reports/series", label: "Series-wise Analysis", icon: Layers },
+      { href: "/mis/reports/customers", label: "Customer-wise Analysis", icon: Users },
+      { href: "/mis/reports/salespersons", label: "Salesperson-wise Analysis", icon: UserRound },
+      { href: "/mis/reports/stock", label: "Stock Movement & Shortage", icon: PackageSearch },
+    ],
+  },
+  {
     title: "Masters",
     items: [
       { href: "/colours", label: "Colour Master", icon: Palette },
@@ -53,6 +70,7 @@ function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
   if (href === "/inventory") return pathname === "/inventory";
   if (href === "/uploads") return pathname === "/uploads";
+  if (href === "/mis") return pathname === "/mis";
   return pathname === href || pathname.startsWith(href + "/");
 }
 

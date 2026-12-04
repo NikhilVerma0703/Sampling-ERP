@@ -1,6 +1,6 @@
 # Sampling ERP
 
-Sample management for a quartz / slabs / tiles business: sample stock, sample requests (entered on a form or uploaded from Excel), live stock availability, and dispatch tracking.
+Sample management for a quartz / slabs / tiles business: sample stock, sample requests (entered on a form or uploaded from Excel), live stock availability, dispatch tracking, and MIS reports.
 
 Phase 1 has a single user, the **Sampling In-charge**, and no login.
 
@@ -96,6 +96,7 @@ Open http://localhost:3400.
 | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
 | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
 | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
+| **Sampling MIS & Reports** | Five KPIs, four charts and five analytical reports (colour, series, customer, salesperson, stock movement & shortage), all following one set of filters, with Excel and PDF export. See below. |
 
 ### Request IDs
 
@@ -143,6 +144,48 @@ Shown on the upload preview (straight after the file is read) and on every reque
 - Every status change, edit and dispatch is in the audit log with its timestamp, and is shown on the request page oldest first.
 - Lines entered before the snapshot columns existed were back-filled with their colour labels; their stock at entry is unknown and shown as blank.
 
+### Sampling MIS & Reports
+
+Sidebar section **Sampling MIS & Reports**: *KPIs & Charts* (`/mis`) and five reports (`/mis/reports/<name>`). Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
+
+**Filters** (one bar, shared by every MIS page and kept in the URL, so a filtered view can be bookmarked):
+- Period: Today, Yesterday, This Week (Monday–Sunday), This Month (default), Last Month, This Quarter, This Year (calendar quarters and year), All Time, or a Custom Date Range. "Today" is India time.
+- Salesperson and Customer: pick from the list. Names match exactly but regardless of capitalisation, so "ACME KITCHENS" and "Acme Kitchens" are one customer. A name that isn't on the list is refused rather than silently matching nothing.
+- Series and Colour Name.
+
+**The five KPIs** (pieces, never mixed with request counts):
+
+| KPI | Definition |
+|---|---|
+| Total Sample Items Requested | Pieces on every request line in scope |
+| Total Sample Items Issued | Pieces dispatched against those lines |
+| Total Sample Items Pending | Pieces still to issue on **Pending / Other** requests. Pieces left unissued on a request marked Completed or Dispatched are shown separately as "closed without issue", not as pending |
+| Total Available Sample Stock | Pieces on hand **now**. Only the Series and Colour filters apply, because stock has no date, customer or salesperson |
+| Request Fulfilment Rate | Issued ÷ Requested pieces |
+
+So Requested = Issued + Pending + Closed without issue, always.
+
+**How figures are counted:**
+- Request figures go by **request date**. What was issued against a request counts with that request, even if it was dispatched later. (Stock movements in the stock report go by their own ledger date.)
+- A request is counted once however many lines it has (`COUNT(DISTINCT)`); pieces are summed line by line. With a colour or series filter, only the matching lines' pieces count.
+- Totals of percentage columns are recomputed from the summed pieces, never averaged.
+
+**Charts** (each has a Chart / Table switch, legend and tooltips): request trend by day / week / month (requested vs issued pieces, empty periods shown as zero); top 10 most requested colours by pieces; salesperson performance (pieces requested vs issued, or request counts); request status distribution (Pending / Completed / Dispatched, plus Other if any).
+
+**Reports** (search, click-to-sort columns, paging, totals row):
+
+| Report | Shows |
+|---|---|
+| Colour-wise | Every requested colour ranked by pieces, with requests, customers, issued, pending, fulfilment, share of demand, current stock. Can include active colours never requested (the least requested). |
+| Series-wise | Demand per series, how many of its colours were asked for, its most requested colour. |
+| Customer-wise | Customers by demand, open requests, colours, salespersons, first and last request. The name links to that customer's Request History. |
+| Salesperson-wise | Requests by status, customers served, pieces requested and issued, fulfilment. Links to Request History. |
+| Stock Movement & Shortage | Per Colour + Size + Thickness + Finish: opening, added, adjusted, issued, closing for the period (Opening + Added + Adjusted − Issued = Closing), stock now, open demand, shortage now, and how often a line was short when it was requested (from the stock recorded on the line). Views: all, short now, short when requested, with movement. |
+
+**Exports:** every report has **Excel** and **PDF** buttons. The file contains exactly what the screen shows: the same filters, report option, search and sort, the applied filters written at the top, a totals row, and the counting notes. PDFs are A4 landscape with the header repeated on each page. A report stops at 5,000 rows and says so.
+
+To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options, notes) and one loader in `src/lib/server/mis/reports.ts`. The report screen, its tab and both exports follow automatically; add its sidebar link in `src/components/layout/Sidebar.tsx`.
+
 ---
 
 ## 3. Tests
@@ -155,6 +198,7 @@ Shown on the upload preview (straight after the file is read) and on every reque
 - upload row validation, grouping and duplicate detection
 - the Excel template → filled → parsed round trip
 - colour-master parsing
+- MIS periods (week, month, quarter and year boundaries), filters read from the URL, trend buckets, fulfilment rate, and report table search / sort / totals
 
 `npm run test:db` runs the real workflows against PostgreSQL:
 - stock additions and adjustments
@@ -166,6 +210,7 @@ Shown on the upload preview (straight after the file is read) and on every reque
 - stock options from live balances (sold-out specs drop out, open demand excludes the request's own lines)
 - request-time snapshots surviving a colour rename, and refreshed when a line's spec changes
 - Request History search: partial / case-insensitive names, pending + dispatched, date and status filters, paging across the whole database
+- MIS against hand-worked figures: KPIs equal the request tables' own sums, no double counting with multi-colour requests, every filter, pending vs closed without issue, zero-filled trend, all five reports (including the opening / closing stock identity and customer filter), and the Excel / PDF files
 
 It needs a **separate** database in `.env`:
 
@@ -201,11 +246,14 @@ prisma/
   seed.ts                standard sizes / thicknesses / finishes
 scripts/import-colours.ts
 src/
-  app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF)
-  components/            UI by module: colours, requests, uploads, inventory, stock, history, dashboard, ui
-  lib/domain/            pure business rules: normalisation, dates, colour matching, availability, stock options, row validation
-  lib/excel/             template builders and parsers (requests, stock, colour master)
+  app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF, MIS exports)
+  components/            UI by module: colours, requests, uploads, inventory, stock, history, dashboard, mis, ui
+  lib/domain/            pure business rules: normalisation, dates, colour matching, availability, stock options, row validation,
+                         MIS periods and filters (mis.ts), report catalogue (mis-reports.ts), table search/sort/totals (report-table.ts)
+  lib/excel/             template builders and parsers (requests, stock, colour master), MIS report workbook
+  lib/pdf/               MIS report PDF
   lib/server/            database services: colours, inventory, requests, uploads, stock options, history, dashboard
+  lib/server/mis/        MIS queries: shared filter SQL (scope), KPIs and charts (dashboard), reports, export builder
   lib/validation/        Zod schemas shared by forms and server actions
 tests/unit/              no database
 tests/integration/       real PostgreSQL (TEST_DATABASE_URL)
