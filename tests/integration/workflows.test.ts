@@ -171,6 +171,10 @@ describe("dispatch (the only thing that deducts stock)", () => {
     expect(req).toMatchObject({ status: "DISPATCHED", transportMode: "COURIER", trackingNumber: "BLU123" });
     const ded = await prisma.stockTransaction.findFirstOrThrow({ where: { type: "DEDUCTION" } });
     expect(ded).toMatchObject({ quantity: 4, delta: -4, balanceBefore: 10, balanceAfter: 6, requestId: r.id });
+    // The history records the status transition itself, with a timestamp.
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { entityId: r.id, action: "dispatch" } });
+    expect(log.changes).toMatchObject({ pieces: 4, status: ["PENDING", "DISPATCHED"] });
+    expect(log.createdAt).toBeInstanceOf(Date);
   });
 
   it("partial dispatch keeps the request open; the rest can follow later", async () => {

@@ -13,6 +13,7 @@ import {
   Menu,
   Palette,
   PackagePlus,
+  Search,
   Upload,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ const NAV: { title: string; items: { href: string; label: string; icon: React.Co
       { href: "/request-form", label: "Request Form", icon: FilePlus2 },
       { href: "/uploads", label: "Request Upload", icon: Upload },
       { href: "/requests", label: "Request Management", icon: ClipboardList },
+      { href: "/history", label: "Request History / Search", icon: Search },
     ],
   },
   {

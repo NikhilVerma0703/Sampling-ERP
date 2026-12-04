@@ -49,6 +49,8 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
       })),
     })),
     history: r.history.map((h) => ({ id: h.id, action: h.action, changes: h.changes, createdAt: h.createdAt.toISOString() })),
+    stockLines: r.stockLines,
+    stockCheckedAt: r.stockCheckedAt,
   };
 
   return (

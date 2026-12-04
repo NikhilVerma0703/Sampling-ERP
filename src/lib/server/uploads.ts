@@ -11,6 +11,7 @@
 import type { Prisma } from "@prisma/client";
 import { ColourMatcher } from "@/lib/domain/colours";
 import { validateRequestRows, type RowInput } from "@/lib/domain/request-rows";
+import type { StockLine } from "@/lib/domain/stock-options";
 import { parseRequestWorkbook } from "@/lib/excel/request-parser";
 import { audit } from "./audit";
 import { fileHash, listColours } from "./colours";
@@ -18,6 +19,7 @@ import { prisma } from "./db";
 import { fingerprintOf, findByFingerprint, insertRequest, type NewRequestLine } from "./requests";
 import { BusinessError } from "./result";
 import { listSpecOptions, toSpecRefs } from "./specs";
+import { colourStockLines } from "./stock-options";
 
 export type UploadPreview = {
   fileName: string;
@@ -31,6 +33,9 @@ export type UploadPreview = {
   alreadyImported: { uploadId: string; at: Date; requestNos: string[] } | null;
   /** Requests in this file that match an existing request (by group key). */
   duplicates: Record<string, { requestNo: string; id: string; createdAt: Date }>;
+  /** Live stock of every specification of each colour in the file (for the stock analysis). */
+  stock: StockLine[];
+  stockCheckedAt: string;
 };
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -112,6 +117,7 @@ export async function previewUpload(file: File): Promise<UploadPreview> {
   const { parsed, hash } = await readAndParse(file);
   const ctx = await validationContext();
   const result = validateRequestRows(parsed.rows, new Set(), ctx);
+  const colourIds = result.rows.flatMap((r) => (r.colour ? [r.colour.id] : []));
   return {
     fileName: file.name,
     fileHash: hash,
@@ -122,6 +128,8 @@ export async function previewUpload(file: File): Promise<UploadPreview> {
     rows: parsed.rows,
     alreadyImported: await previouslyImported(hash),
     duplicates: await duplicatesFor(result),
+    stock: await colourStockLines(colourIds),
+    stockCheckedAt: new Date().toISOString(),
   };
 }
 

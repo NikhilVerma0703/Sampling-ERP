@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   FileUp,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Upload,
 } from "lucide-react";
@@ -26,11 +27,14 @@ import { ColourPicker } from "@/components/colours/ColourPicker";
 import type { PickerColour } from "@/components/colours/colour-search";
 import type { SpecLists } from "@/components/requests/RequestForm";
 import { SpecSelect } from "@/components/requests/SpecSelect";
+import { StockChip, StockOptionsPanel } from "@/components/stock/StockOptions";
+import { useColourStock } from "@/components/stock/useColourStock";
 import { Badge, Card } from "@/components/ui/basics";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { ColourMatcher } from "@/lib/domain/colours";
-import { formatDay, parseDateInput } from "@/lib/domain/dates";
+import { formatDateTime, formatDay, parseDateInput } from "@/lib/domain/dates";
 import { validateRequestRows, type RowField, type RowInput, type RowResult, type SpecRef } from "@/lib/domain/request-rows";
+import { analyseStock, comboKeyOf, countStates, type StockAnalysis } from "@/lib/domain/stock-options";
 import type { UploadPreview } from "@/lib/server/uploads";
 import { cn } from "@/lib/utils";
 
@@ -58,11 +62,39 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
   const [done, setDone] = useState<Done | null>(null);
   const [addColourFor, setAddColourFor] = useState<{ row: number; name: string } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [stockOpen, setStockOpen] = useState<Set<number>>(new Set());
+  const [onlyShort, setOnlyShort] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const matcher = useMemo(() => new ColourMatcher(colours), [colours]);
   const result = useMemo(() => validateRequestRows(rows, excluded, { matcher, specs: specRefs }), [rows, excluded, matcher, specRefs]);
   const original = useMemo(() => new Map((preview?.rows ?? []).map((r) => [r.rowNumber, r])), [preview]);
+
+  // ── Stock analysis: exact spec + every other stocked spec of the same colour ──
+  const colourIds = useMemo(() => result.rows.flatMap((r) => (r.colour ? [r.colour.id] : [])), [result]);
+  const stock = useColourStock(colourIds, { lines: [], checkedAt: "", colourIds: [] });
+  const analyses = useMemo(() => {
+    const map = new Map<number, StockAnalysis>();
+    for (const r of result.rows) {
+      if (r.excluded || !r.values) continue;
+      const v = r.values;
+      map.set(r.rowNumber, analyseStock({ colourId: v.colour.id, size: v.size, thickness: v.thickness, finish: v.finish, quantity: v.quantity }, stock.lines));
+    }
+    return map;
+  }, [result, stock.lines]);
+  /** The same exact combination asked for on several rows of this file. */
+  const fileDemand = useMemo(() => {
+    const map = new Map<string, { qty: number; rows: number }>();
+    for (const r of result.rows) {
+      if (r.excluded || !r.values) continue;
+      const k = comboKeyOf(r.values.colour.id, r.values.size, r.values.thickness, r.values.finish);
+      const cur = map.get(k) ?? { qty: 0, rows: 0 };
+      map.set(k, { qty: cur.qty + r.values.quantity, rows: cur.rows + 1 });
+    }
+    return map;
+  }, [result]);
+  const stockCounts = useMemo(() => countStates(Array.from(analyses.values())), [analyses]);
+  const isShort = (n: number) => (analyses.get(n)?.shortage ?? 0) > 0;
 
   const reset = () => {
     setFile(null);
@@ -73,6 +105,8 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
     setDups({});
     setEditing(new Set());
     setDone(null);
+    setStockOpen(new Set());
+    setOnlyShort(false);
     if (inputRef.current) inputRef.current.value = "";
   };
 
@@ -89,11 +123,13 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
       setFile(null);
       return;
     }
+    const first = validateRequestRows(res.data.rows, new Set(), { matcher, specs: specRefs });
     setPreview(res.data);
+    // The server checked stock for every colour matched in the file (with or without stock).
+    stock.seed({ lines: res.data.stock, checkedAt: res.data.stockCheckedAt, colourIds: first.rows.flatMap((r) => (r.colour ? [r.colour.id] : [])) });
     setRows(res.data.rows);
     setDups(res.data.duplicates);
     // Rows with errors open in edit mode straight away.
-    const first = validateRequestRows(res.data.rows, new Set(), { matcher, specs: specRefs });
     setEditing(new Set(first.rows.filter((r) => r.errors.length).map((r) => r.rowNumber)));
   };
 
@@ -298,10 +334,48 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      {analyses.size > 0 && (
+        <div className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
+          <div>
+            <div className="text-sm font-semibold text-gray-900">Stock check</div>
+            <div className="text-[11px] text-gray-500">Exact specification vs live stock</div>
+          </div>
+          <StockCount label="Fully available" value={stockCounts.AVAILABLE} dot="bg-emerald-500" />
+          <StockCount label="Partially available" value={stockCounts.PARTIAL} dot="bg-amber-500" />
+          <StockCount label="Not available" value={stockCounts.UNAVAILABLE} dot="bg-red-500" />
+          {stockCounts.shortageQty > 0 && (
+            <div className="text-xs text-gray-600">
+              <span className="font-semibold text-red-600">{stockCounts.shortageQty.toLocaleString("en-IN")} pcs short</span> in total
+              {stockCounts.withAlternatives > 0 && (
+                <span className="block">{stockCounts.withAlternatives} short line(s) have other specifications of the same colour in stock</span>
+              )}
+            </div>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-gray-500">
+            {stock.checkedAt && <span>Live stock as of {formatDateTime(stock.checkedAt)}</span>}
+            <button type="button" className="btn-ghost btn-sm" onClick={() => void stock.refresh()} disabled={stock.loading} title="Read the stock balances again">
+              <RefreshCw className={cn("h-3.5 w-3.5", stock.loading && "animate-spin")} /> Refresh
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => setStockOpen(stockOpen.size >= analyses.size ? new Set() : new Set(analyses.keys()))}
+            >
+              {stockOpen.size >= analyses.size ? "Collapse all" : "Show all stock options"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label className="flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Show only rows that need attention
         </label>
+        {stockCounts.PARTIAL + stockCounts.UNAVAILABLE > 0 && (
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Show only lines short of stock
+          </label>
+        )}
         {orphan.length > 0 && (
           <button type="button" className="btn-secondary btn-sm" onClick={fillDown}>
             <Copy className="h-3.5 w-3.5" /> Fill blank Date / Customer / Salesperson from the row above
@@ -309,7 +383,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         )}
       </div>
 
-      {orphan.length > 0 && (
+      {orphan.length > 0 && !onlyShort && (
         <GroupBlock
           title="Rows missing Request Date, Customer Name or Salesperson"
           subtitle="These rows can't be assigned to a request until the details are filled."
@@ -317,7 +391,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
           collapsed={false}
           onToggle={() => {}}
         >
-          {orphan.filter((r) => !onlyProblems || r.errors.length || r.warnings.length).map((r) => renderRow(r))}
+          {orphan.filter((r) => (!onlyProblems || r.errors.length || r.warnings.length) && !onlyShort).map((r) => renderRow(r))}
         </GroupBlock>
       )}
 
@@ -327,8 +401,11 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         const first = list[0].input;
         const dup = dups[key];
         const problems = list.filter((r) => !r.excluded && r.errors.length).length;
-        const visible = list.filter((r) => !onlyProblems || r.errors.length || r.warnings.length || (dup && !ack.has(key)));
-        if (onlyProblems && visible.length === 0) return null;
+        const visible = list.filter(
+          (r) => (!onlyProblems || r.errors.length || r.warnings.length || (dup && !ack.has(key))) && (!onlyShort || isShort(r.rowNumber)),
+        );
+        if ((onlyProblems || onlyShort) && visible.length === 0) return null;
+        const shortLines = list.filter((r) => isShort(r.rowNumber)).length;
         return (
           <GroupBlock
             key={key}
@@ -351,6 +428,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
               <>
                 {g ? `${g.rowNumbers.length} line(s) · ${g.totalQty.toLocaleString("en-IN")} pcs` : "All rows excluded"}
                 {problems > 0 && <span className="ml-2 text-red-600">{problems} row(s) need correction</span>}
+                {shortLines > 0 && <span className="ml-2 text-amber-700">{shortLines} line(s) short of stock</span>}
               </>
             }
             extra={
@@ -423,6 +501,12 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
             </p>
             {s.excludedRows > 0 && <p>{s.excludedRows} excluded row(s) will be recorded in the upload history but not imported.</p>}
             {correctedRows.size > 0 && <p>{correctedRows.size} corrected row(s) — the original values are kept in the upload history.</p>}
+            {stockCounts.PARTIAL + stockCounts.UNAVAILABLE > 0 && (
+              <p className="text-amber-800">
+                {stockCounts.PARTIAL + stockCounts.UNAVAILABLE} line(s) are short of stock ({stockCounts.shortageQty.toLocaleString("en-IN")} pcs). They are imported exactly as requested — no
+                alternative specification is substituted.
+              </p>
+            )}
             <p className="text-gray-500">Stock is not deducted on import. It is deducted only when you record a dispatch.</p>
           </div>
         }
@@ -447,6 +531,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
     const corrected = correctedRows.has(r.rowNumber);
     const o = original.get(r.rowNumber);
     const rowErr = r.errors.filter((e) => e.field === "row");
+    const stockA = analyses.get(r.rowNumber);
     return (
       <div
         key={r.rowNumber}
@@ -556,6 +641,39 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
                 ))}
             </div>
           )}
+          {stockA && r.values && (
+            <div className="mt-1">
+              <StockChip
+                analysis={stockA}
+                open={stockOpen.has(r.rowNumber)}
+                loading={!stock.isLoaded(r.values.colour.id)}
+                onToggle={() =>
+                  setStockOpen((s) => {
+                    const n = new Set(s);
+                    if (n.has(r.rowNumber)) n.delete(r.rowNumber);
+                    else n.add(r.rowNumber);
+                    return n;
+                  })
+                }
+              />
+              {stockOpen.has(r.rowNumber) && (
+                <StockOptionsPanel
+                  className="mt-1.5"
+                  analysis={stockA}
+                  fileDemand={fileDemand.get(comboKeyOf(r.values.colour.id, r.values.size, r.values.thickness, r.values.finish))}
+                  req={{
+                    colourName: r.values.colour.name,
+                    seriesName: r.values.colour.seriesName,
+                    colourCode: r.values.colour.code,
+                    size: r.values.size.value,
+                    thickness: r.values.thickness.value,
+                    finish: r.values.finish.value,
+                    requested: r.values.quantity,
+                  }}
+                />
+              )}
+            </div>
+          )}
           <div className="mt-1.5 flex flex-wrap gap-3 text-xs">
             {!r.excluded && (
               <button
@@ -594,6 +712,18 @@ function Summary({ label, value, tone = "gray" }: { label: string; value: number
     <div>
       <div className="text-[11px] uppercase tracking-wide text-gray-500">{label}</div>
       <div className={cn("text-lg font-semibold tabular-nums", color)}>{value}</div>
+    </div>
+  );
+}
+
+function StockCount({ label, value, dot }: { label: string; value: number; dot: string }) {
+  return (
+    <div>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-500">
+        <span className={cn("h-2 w-2 rounded-full", dot)} />
+        {label}
+      </div>
+      <div className="text-lg font-semibold tabular-nums text-gray-900">{value}</div>
     </div>
   );
 }

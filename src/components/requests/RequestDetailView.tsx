@@ -13,6 +13,7 @@ import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { AVAILABILITY_LABEL } from "@/lib/domain/availability";
 import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, type RequestStatusName } from "@/lib/domain/constants";
 import { formatDateTime, formatDay } from "@/lib/domain/dates";
+import type { StockLine } from "@/lib/domain/stock-options";
 import type { RequestItemView } from "@/lib/server/requests";
 import { DispatchDialog } from "./DispatchDialog";
 import { ItemsAvailabilityTable } from "./ItemsAvailabilityTable";
@@ -38,6 +39,8 @@ export type DetailProps = {
     summary: { lines: number; requested: number; issued: number; outstanding: number; shortage: number; state: "ISSUED" | "AVAILABLE" | "PARTIAL" | "UNAVAILABLE"; counts: Record<string, number> };
     dispatches: { id: string; dispatchNo: string; dispatchDate: string; transport: string; remarks: string | null; pieces: number; lines: { label: string; quantity: number }[] }[];
     history: { id: string; action: string; changes: unknown; createdAt: string }[];
+    stockLines: StockLine[];
+    stockCheckedAt: string;
   };
   colours: PickerColour[];
   specs: SpecLists;
@@ -130,9 +133,17 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
             <dt className="text-gray-500">Request date</dt>
             <dd>{formatDay(r.requestDate)}</dd>
             <dt className="text-gray-500">Customer</dt>
-            <dd className="font-medium">{r.customerName}</dd>
+            <dd className="font-medium">
+              <Link href={`/history?customer=${encodeURIComponent(r.customerName)}`} className="hover:text-brand hover:underline" title="All requests of this customer">
+                {r.customerName}
+              </Link>
+            </dd>
             <dt className="text-gray-500">Salesperson</dt>
-            <dd>{r.salesperson}</dd>
+            <dd>
+              <Link href={`/history?salesperson=${encodeURIComponent(r.salesperson)}`} className="hover:text-brand hover:underline" title="All requests of this salesperson">
+                {r.salesperson}
+              </Link>
+            </dd>
             <dt className="text-gray-500">Live status</dt>
             <dd>
               <StatusBadge status={r.status} other={r.statusOther} />
@@ -181,6 +192,7 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
           </div>
           <ItemsAvailabilityTable
             items={r.items}
+            stockLines={r.stockLines}
             actions={(i) => (
               <span className="inline-flex gap-1">
                 <button
@@ -239,7 +251,7 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
         )}
       </Card>
 
-      <Card title="Change history">
+      <Card title="Status & change history (oldest first)">
         {r.history.length === 0 ? (
           <p className="text-sm text-gray-500">No changes yet.</p>
         ) : (
@@ -247,7 +259,7 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
             {r.history.map((h) => (
               <li key={h.id} className="flex gap-3">
                 <span className="w-40 shrink-0 text-xs text-gray-500">{formatDateTime(h.createdAt)}</span>
-                <span className="font-medium capitalize">{h.action.replace(/-/g, " ")}</span>
+                <span className="w-36 shrink-0 font-medium">{ACTION_LABEL[h.action] ?? h.action.replace(/-/g, " ")}</span>
                 <span className="min-w-0 break-words text-xs text-gray-500">{describeChanges(h.changes)}</span>
               </li>
             ))}
@@ -431,22 +443,70 @@ function EditRequestDialog({ request: r, onClose, onDelete }: { request: DetailP
   );
 }
 
+const ACTION_LABEL: Record<string, string> = {
+  create: "Request created",
+  update: "Request updated",
+  dispatch: "Dispatch recorded",
+  "edit-line": "Line edited",
+  "add-lines": "Lines added",
+  "remove-line": "Line removed",
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  status: "Live status",
+  statusOther: "Status detail",
+  transportMode: "Transport",
+  trackingNumber: "Tracking no.",
+  handPersonName: "Handed to",
+  transportOther: "Transport detail",
+  remarks: "Remarks",
+  requestDate: "Request date",
+  customerName: "Customer",
+  salesperson: "Salesperson",
+  requestNo: "Request ID",
+  source: "Source",
+  lines: "Lines",
+  dispatchNo: "Dispatch",
+  pieces: "Pieces",
+  line: "Line",
+  count: "Lines",
+  colour: "Colour",
+  quantity: "Quantity",
+};
+
+const VALUE_LABEL: Record<string, string> = {
+  ...REQUEST_STATUS_LABEL,
+  COURIER: "Courier",
+  BY_HAND: "By hand",
+  CONTAINER: "Container",
+  FORM: "Request form",
+  UPLOAD: "Excel upload",
+};
+
 function describeChanges(c: unknown): string {
   if (!c || typeof c !== "object") return "";
   const o = c as Record<string, unknown>;
   const parts: string[] = [];
   for (const [k, v] of Object.entries(o)) {
-    if (Array.isArray(v) && v.length === 2) parts.push(`${k}: ${fmt(v[0])} → ${fmt(v[1])}`);
+    // Older dispatch entries recorded only a flag; a dispatch only ever moves a request to Dispatched.
+    if (k === "statusChanged") {
+      if (v === true) parts.push(`${FIELD_LABEL.status} → ${VALUE_LABEL.DISPATCHED}`);
+      continue;
+    }
+    const label = FIELD_LABEL[k] ?? k;
+    if (Array.isArray(v) && v.length === 2) parts.push(`${label}: ${fmt(v[0])} → ${fmt(v[1])}`);
     else if (k === "before" || k === "after") continue;
-    else parts.push(`${k}: ${fmt(v)}`);
+    else parts.push(`${label}: ${fmt(v)}`);
   }
   if (o.before && o.after) parts.push(`${fmt(o.before)} → ${fmt(o.after)}`);
   return parts.join(" · ");
 }
 
 function fmt(v: unknown): string {
-  if (v == null) return "∅";
+  if (v == null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "string" && v in VALUE_LABEL) return VALUE_LABEL[v];
   if (typeof v === "string" && v in AVAILABILITY_LABEL) return AVAILABILITY_LABEL[v as keyof typeof AVAILABILITY_LABEL];
-  if (typeof v === "object") return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}=${x ?? "∅"}`).join(", ");
+  if (typeof v === "object") return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${FIELD_LABEL[k] ?? k} ${x ?? "—"}`).join(", ");
   return String(v);
 }

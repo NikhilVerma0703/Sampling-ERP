@@ -87,9 +87,10 @@ Open http://localhost:3400.
 |---|---|
 | **Dashboard** | Pending requests, open lines with shortages, stock totals, requests per week, recent movements and uploads. |
 | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
-| **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). |
+| **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
 | **Request Management** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
-| **Request detail** | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF), see the change history. |
+| **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
+| **Request detail** | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
 | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Reorder levels and Excel export. |
 | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
 | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
@@ -122,7 +123,25 @@ Each submission becomes **one parent request** (`SR-2026-00001`) with **one chil
   - If anything fails, nothing is changed.
 - Double clicks and resubmits are harmless. Each dispatch carries a unique key, so a repeat returns the first dispatch and deducts nothing.
 - PostgreSQL CHECK constraints back up the application rules: no negative stock, issued ≤ requested, and ledger rows must balance.
-- Availability is **always calculated live** from current stock (Available / Partial / Unavailable / Issued). It is never stored, so it can't go stale.
+- Availability is **always calculated live** from current stock (Fully available / Partially available / Not available / Issued). It is never stored, so it can't go stale.
+
+### Stock availability and alternatives
+
+Shown on the upload preview (straight after the file is read) and on every request detail page, from live stock in the database.
+
+- **Exact match** on Colour + Size + Thickness + Finish: stock in hand, quantity requested (or still to issue), shortage, and the status.
+- **Alternatives**: every other size / thickness / finish of the **same colour** with stock above zero, custom specifications included, with the differing fields highlighted. Closest specifications come first. Another colour is never suggested.
+- If the colour has no stock at all, that is said plainly.
+- *On other open requests* shows pieces already asked for on other pending requests. On a request's own page, its own lines are not counted there.
+- In an upload, if several rows ask for the same exact specification and together exceed stock, the panel says so.
+- **Information only.** Nothing is substituted and nothing is deducted. Lines are imported exactly as requested; stock moves only on dispatch.
+
+### Request history
+
+- History is never deleted or overwritten by later uploads. Each upload creates new requests, and the original file values stay in Upload History.
+- Each request line keeps a **snapshot taken when it was entered**: colour name, series and code as they were, and the stock of that exact specification at that moment (`colour_name_at_entry`, `series_name_at_entry`, `colour_code_at_entry`, `stock_at_entry`). If the colour is renamed later, the line shows *Recorded as …* with the original label. If a line's specification is edited, the snapshot is retaken.
+- Every status change, edit and dispatch is in the audit log with its timestamp, and is shown on the request page oldest first.
+- Lines entered before the snapshot columns existed were back-filled with their colour labels; their stock at entry is unknown and shown as blank.
 
 ---
 
@@ -132,6 +151,7 @@ Each submission becomes **one parent request** (`SR-2026-00001`) with **one chil
 - size, thickness, finish, quantity and date parsing
 - colour matching and suggestions
 - availability calculation
+- stock options: exact match, shortage, ordering of same-colour alternatives, colour with no stock
 - upload row validation, grouping and duplicate detection
 - the Excel template → filled → parsed round trip
 - colour-master parsing
@@ -143,6 +163,9 @@ Each submission becomes **one parent request** (`SR-2026-00001`) with **one chil
 - repeated and parallel dispatch submits
 - two requests racing for the last pieces
 - Excel import, duplicate-file block, corrections, exclusions and duplicate-request confirmation
+- stock options from live balances (sold-out specs drop out, open demand excludes the request's own lines)
+- request-time snapshots surviving a colour rename, and refreshed when a line's spec changes
+- Request History search: partial / case-insensitive names, pending + dispatched, date and status filters, paging across the whole database
 
 It needs a **separate** database in `.env`:
 
@@ -179,10 +202,10 @@ prisma/
 scripts/import-colours.ts
 src/
   app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF)
-  components/            UI by module: colours, requests, uploads, inventory, dashboard, ui
-  lib/domain/            pure business rules: normalisation, dates, colour matching, availability, row validation
+  components/            UI by module: colours, requests, uploads, inventory, stock, history, dashboard, ui
+  lib/domain/            pure business rules: normalisation, dates, colour matching, availability, stock options, row validation
   lib/excel/             template builders and parsers (requests, stock, colour master)
-  lib/server/            database services: colours, inventory, requests, uploads, dashboard
+  lib/server/            database services: colours, inventory, requests, uploads, stock options, history, dashboard
   lib/validation/        Zod schemas shared by forms and server actions
 tests/unit/              no database
 tests/integration/       real PostgreSQL (TEST_DATABASE_URL)

@@ -19,6 +19,7 @@ import { prisma, type Tx } from "./db";
 import { openDemandMap, moveStock } from "./inventory";
 import { BusinessError } from "./result";
 import { resolveSpec, resolveSpecText } from "./specs";
+import { colourStockLines } from "./stock-options";
 
 export type NewRequestLine = {
   colourId: string;
@@ -55,6 +56,32 @@ export function fingerprintOf(r: Pick<NewRequest, "requestDate" | "customerName"
   );
 }
 
+type Combo = { colourId: string; sizeId: string; thicknessId: string; finishId: string };
+
+/**
+ * What a line looked like when it was recorded: colour name / series / code
+ * and the stock balance of the exact combination at that moment. Stored on
+ * the line so history stays accurate after later master or stock changes.
+ */
+export async function entrySnapshots(tx: Tx, combos: Combo[]) {
+  const colourIds = Array.from(new Set(combos.map((c) => c.colourId)));
+  const [colours, stock] = await Promise.all([
+    tx.colour.findMany({ where: { id: { in: colourIds } }, select: { id: true, name: true, code: true, series: { select: { name: true } } } }),
+    tx.stockItem.findMany({ where: { colourId: { in: colourIds } }, select: { colourId: true, sizeId: true, thicknessId: true, finishId: true, quantity: true } }),
+  ]);
+  const colourById = new Map(colours.map((c) => [c.id, c]));
+  const stockByCombo = new Map(stock.map((x) => [comboOf(x), x.quantity]));
+  return (c: Combo) => {
+    const col = colourById.get(c.colourId);
+    return {
+      colourNameAtEntry: col?.name ?? null,
+      seriesNameAtEntry: col?.series.name ?? null,
+      colourCodeAtEntry: col?.code ?? null,
+      stockAtEntry: stockByCombo.get(comboOf(c)) ?? 0,
+    };
+  };
+}
+
 /** Creates one parent request with its lines inside the caller's transaction. */
 export async function insertRequest(tx: Tx, r: NewRequest) {
   if (r.lines.length === 0) throw new BusinessError("A request needs at least one colour line");
@@ -84,6 +111,8 @@ export async function insertRequest(tx: Tx, r: NewRequest) {
       sourceRow: l.sourceRow ?? null,
     });
   }
+  const snap = await entrySnapshots(tx, items);
+  for (const it of items) Object.assign(it, snap(it));
   const created = await tx.sampleRequest.create({
     data: {
       requestNo,
@@ -175,11 +204,31 @@ export type RequestItemView = {
   size: string;
   thickness: string;
   finish: string;
+  sizeKey: string;
+  thicknessKey: string;
+  finishKey: string;
   remarks: string | null;
   sourceRow: number | null;
   stockItemId: string | null;
   availability: LineAvailability;
+  /** Colour label when the line was recorded, if it differs from today's colour master. */
+  recordedAs: string | null;
+  /** Stock of the exact combination when the line was recorded (null = not recorded). */
+  stockAtEntry: number | null;
 };
+
+/** The colour label as recorded, when today's colour master shows it differently (renamed / recoded). */
+export function recordedAsOf(i: {
+  colourNameAtEntry: string | null;
+  seriesNameAtEntry: string | null;
+  colourCodeAtEntry: string | null;
+  colour: { name: string; code: string | null; series: { name: string } };
+}): string | null {
+  if (!i.colourNameAtEntry) return null;
+  const then = colourLabel({ name: i.colourNameAtEntry, code: i.colourCodeAtEntry, seriesName: i.seriesNameAtEntry ?? i.colour.series.name });
+  const now = colourLabel({ name: i.colour.name, code: i.colour.code, seriesName: i.colour.series.name });
+  return then === now ? null : then;
+}
 
 function toItemView(
   i: Prisma.RequestItemGetPayload<{ include: typeof itemInclude }>,
@@ -200,10 +249,15 @@ function toItemView(
     size: i.size.value,
     thickness: i.thickness.value,
     finish: i.finish.value,
+    sizeKey: i.size.valueKey,
+    thicknessKey: i.thickness.valueKey,
+    finishKey: i.finish.valueKey,
     remarks: i.remarks,
     sourceRow: i.sourceRow,
     stockItemId: s?.id ?? null,
     availability: lineAvailability(i.quantity, i.issuedQty, s?.quantity ?? 0),
+    recordedAs: recordedAsOf(i),
+    stockAtEntry: i.stockAtEntry,
   };
 }
 
@@ -313,10 +367,11 @@ export async function getRequestDetail(id: string) {
     },
   });
   if (!r) return null;
-  const [stock, demand, history] = await Promise.all([
+  const [stock, demand, history, stockLines] = await Promise.all([
     stockFor(r.items),
     openDemandMap(prisma, r.id),
-    prisma.auditLog.findMany({ where: { entity: "SampleRequest", entityId: id }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.auditLog.findMany({ where: { entity: "SampleRequest", entityId: id }, orderBy: { createdAt: "asc" } }),
+    colourStockLines(r.items.map((i) => i.colourId), { excludeRequestId: r.id }),
   ]);
   const items = r.items.map((i) => {
     const v = toItemView(i, stock);
@@ -329,6 +384,8 @@ export async function getRequestDetail(id: string) {
     items,
     summary: summariseAvailability(items.map((i) => i.availability)),
     history,
+    stockLines,
+    stockCheckedAt: new Date().toISOString(),
   };
 }
 
@@ -434,9 +491,12 @@ export async function updateRequestItem(itemId: string, e: ItemEdit) {
       });
       if (clash) throw new BusinessError(`Line ${clash.lineNo} already has this colour and specification.`);
     }
+    const combo = { colourId: e.colourId, sizeId: size.id, thicknessId: thickness.id, finishId: finish.id };
+    // A new colour / spec is a new requirement: record what it looked like now.
+    const snapshot = specChanged ? (await entrySnapshots(tx, [combo]))(combo) : {};
     await tx.requestItem.update({
       where: { id: itemId },
-      data: { colourId: e.colourId, sizeId: size.id, thicknessId: thickness.id, finishId: finish.id, quantity: e.quantity, remarks: cleanText(e.remarks) || null },
+      data: { ...combo, quantity: e.quantity, remarks: cleanText(e.remarks) || null, ...snapshot },
     });
     await audit(tx, "SampleRequest", item.requestId, "edit-line", {
       line: item.lineNo,
@@ -460,8 +520,9 @@ export async function addRequestItems(requestId: string, lines: NewRequestLine[]
       const k = comboOf({ colourId: l.colourId, sizeId, thicknessId, finishId });
       if (existing.has(k)) throw new BusinessError("This request already has a line with the same colour and specification.");
       existing.add(k);
+      const combo = { colourId: l.colourId, sizeId, thicknessId, finishId };
       await tx.requestItem.create({
-        data: { requestId, lineNo: ++lineNo, colourId: l.colourId, sizeId, thicknessId, finishId, quantity: l.quantity, remarks: l.remarks || null },
+        data: { requestId, lineNo: ++lineNo, ...combo, quantity: l.quantity, remarks: l.remarks || null, ...(await entrySnapshots(tx, [combo]))(combo) },
       });
     }
     await audit(tx, "SampleRequest", requestId, "add-lines", { count: lines.length });
@@ -599,7 +660,7 @@ export async function createDispatch(input: DispatchInput) {
           dispatchNo,
           lines: lines.length,
           pieces: lines.reduce((s, l) => s + l.quantity, 0),
-          statusChanged,
+          ...(statusChanged ? { status: [req.status, "DISPATCHED"] } : {}),
         });
         return { id: dispatch.id, dispatchNo, duplicate: false, statusChanged };
       },

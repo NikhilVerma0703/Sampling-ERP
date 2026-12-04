@@ -64,7 +64,7 @@ export function summariseAvailability(lines: LineAvailability[]): RequestAvailab
 
 export const AVAILABILITY_LABEL: Record<AvailabilityState, string> = {
   ISSUED: "Issued",
-  AVAILABLE: "Available",
-  PARTIAL: "Partial",
-  UNAVAILABLE: "Unavailable",
+  AVAILABLE: "Fully available",
+  PARTIAL: "Partially available",
+  UNAVAILABLE: "Not available",
 };

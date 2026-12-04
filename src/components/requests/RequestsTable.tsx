@@ -206,7 +206,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
               options={[
                 { value: "AVAILABLE", label: "Fully available" },
                 { value: "PARTIAL", label: "Partially available" },
-                { value: "UNAVAILABLE", label: "Unavailable" },
+                { value: "UNAVAILABLE", label: "Not available" },
                 { value: "SHORT", label: "Has a shortage" },
                 { value: "ISSUED", label: "Fully issued" },
               ]}

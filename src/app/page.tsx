@@ -44,7 +44,7 @@ export default async function Dashboard() {
           <div className="space-y-3 text-sm">
             <Bar label="Fully available" value={d.openLines.available} total={d.openLines.total} color="bg-emerald-500" />
             <Bar label="Partially available" value={d.openLines.partial} total={d.openLines.total} color="bg-amber-500" />
-            <Bar label="Unavailable" value={d.openLines.unavailable} total={d.openLines.total} color="bg-red-500" />
+            <Bar label="Not available" value={d.openLines.unavailable} total={d.openLines.total} color="bg-red-500" />
             <p className="pt-1 text-xs text-gray-500">Lines on Pending / Other requests that still have pieces to issue.</p>
           </div>
         </Card>

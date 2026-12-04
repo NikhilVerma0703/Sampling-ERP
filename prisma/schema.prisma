@@ -242,6 +242,7 @@ model SampleRequest {
   transactions StockTransaction[]
 
   @@index([createdAt])
+  @@index([requestDate])
   @@index([status])
   @@index([fingerprint])
   @@index([customerName])
@@ -269,6 +270,15 @@ model RequestItem {
   remarks     String?
   /// Row number in the uploaded sheet, kept so a line can be traced back to the original file.
   sourceRow   Int?          @map("source_row")
+
+  // Snapshot taken when the line was recorded (or its colour / spec was last
+  // changed), so history stays readable after the colour master or stock change.
+  /// Colour name, series and code as they were when the line was recorded.
+  colourNameAtEntry String? @map("colour_name_at_entry")
+  seriesNameAtEntry String? @map("series_name_at_entry")
+  colourCodeAtEntry String? @map("colour_code_at_entry")
+  /// Stock balance of this exact combination when the line was recorded. NULL = not recorded (older lines).
+  stockAtEntry      Int?    @map("stock_at_entry")
 
   dispatchLines DispatchLine[]
 
