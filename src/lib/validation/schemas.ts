@@ -192,6 +192,8 @@ export const stockEntrySchema = z.object({
   lines: z
     .array(
       z.object({
+        /** The series picked first; the colour must belong to it. */
+        seriesId: z.string().optional(),
         colourId: z.string().min(1, "Pick a colour"),
         size: sizeSchema,
         thickness: thicknessSchema,

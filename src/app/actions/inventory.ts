@@ -27,6 +27,12 @@ export async function createStockEntryAction(
   const v = parsed.data;
   try {
     const byId = new Map((await listColours()).map((c) => [c.id, c]));
+    const wrongSeries: Record<string, string> = {};
+    v.lines.forEach((l, i) => {
+      const c = byId.get(l.colourId);
+      if (c && l.seriesId && c.seriesId !== l.seriesId) wrongSeries[`lines.${i}.colourId`] = `${c.name} is not in the chosen series`;
+    });
+    if (Object.keys(wrongSeries).length) return { ok: false, error: "Please correct the highlighted fields.", fieldErrors: wrongSeries };
     const rows: StockRowInput[] = v.lines.map((l, i) => ({
       rowNumber: i + 1,
       colourText: byId.get(l.colourId) ? colourLabel(byId.get(l.colourId)!) : "",

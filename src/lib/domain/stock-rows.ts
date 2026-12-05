@@ -3,10 +3,12 @@
 
 import type { ColourMatcher, ColourRef } from "./colours";
 import { MAX_LINE_QTY, type SpecKindName } from "./constants";
-import { cleanText, normaliseSpec, type SpecNormalised } from "./normalize";
+import { cleanText, normKey, normaliseSpec, type SpecNormalised } from "./normalize";
 
 export type StockRowInput = {
   rowNumber: number;
+  /** Series Name column (Excel). When given, the colour must belong to it. */
+  seriesText?: string;
   colourText: string;
   colourId?: string | null;
   size: string;
@@ -52,8 +54,12 @@ export function validateStockRows(
       colour = ctx.matcher.get(input.colourId) ?? null;
       if (!colour) errors.push({ field: "colour", message: "Selected colour not found" });
     } else {
-      const m = ctx.matcher.match(input.colourText);
-      if (m.ok) colour = m.colour;
+      const m = ctx.matcher.match(input.colourText, { series: input.seriesText });
+      const series = cleanText(input.seriesText);
+      if (m.ok && series && normKey(series) !== normKey(m.colour.seriesName)) {
+        errors.push({ field: "colour", message: `"${m.colour.name}" is in series ${m.colour.seriesName}, not ${series}` });
+        suggestions = [m.colour];
+      } else if (m.ok) colour = m.colour;
       else {
         errors.push({ field: "colour", message: m.message });
         suggestions = m.suggestions;

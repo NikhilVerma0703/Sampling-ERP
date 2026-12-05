@@ -16,7 +16,9 @@ import { ConfirmDialog } from "@/components/ui/Modal";
 import { cn } from "@/lib/utils";
 import { stockEntrySchema, type StockEntryFormInput } from "@/lib/validation/schemas";
 
-const blankLine = () => ({ colourId: "", size: "", thickness: "", finish: "", quantity: "" as unknown as number, direction: "IN" as const, remarks: "" });
+type FormColour = PickerColour & { seriesId: string };
+
+const blankLine = () => ({ seriesId: "", colourId: "", size: "", thickness: "", finish: "", quantity: "" as unknown as number, direction: "IN" as const, remarks: "" });
 
 export function StockEntryForm({
   colours: initial,
@@ -25,14 +27,14 @@ export function StockEntryForm({
   stock,
   today,
 }: {
-  colours: PickerColour[];
+  colours: FormColour[];
   series: { id: string; name: string }[];
   specs: SpecLists;
   stock: Record<string, number>;
   today: string;
 }) {
   const [colours, setColours] = useState(initial);
-  const [addFor, setAddFor] = useState<{ index: number; name: string } | null>(null);
+  const [addFor, setAddFor] = useState<{ index: number; name: string; seriesId?: string } | null>(null);
   const [confirming, setConfirming] = useState<StockEntryFormInput | null>(null);
   const form = useForm<StockEntryFormInput>({
     resolver: zodResolver(stockEntrySchema),
@@ -53,6 +55,18 @@ export function StockEntryForm({
     }
     toast.success(res.message);
     form.reset({ kind: values.kind, entryDate: values.entryDate, reference: "", remarks: "", lines: [blankLine()] });
+  };
+
+  // Series first: choosing one narrows the colours; choosing a colour fills in its series.
+  const pickSeries = (i: number, seriesId: string) => {
+    form.setValue(`lines.${i}.seriesId`, seriesId);
+    const picked = colours.find((c) => c.id === lines[i]?.colourId);
+    if (picked && seriesId && picked.seriesId !== seriesId) form.setValue(`lines.${i}.colourId`, "", { shouldValidate: form.formState.isSubmitted });
+  };
+  const pickColour = (i: number, colourId: string) => {
+    const picked = colours.find((c) => c.id === colourId);
+    if (picked) form.setValue(`lines.${i}.seriesId`, picked.seriesId);
+    form.setValue(`lines.${i}.colourId`, colourId, { shouldValidate: true });
   };
 
   const totalIn = lines.filter((l) => l.direction !== "OUT").reduce((s, l) => s + (Number(l.quantity) || 0), 0);
@@ -95,6 +109,7 @@ export function StockEntryForm({
             <thead>
               <tr>
                 <th className="th w-8">#</th>
+                <th className="th w-40">Series Name</th>
                 <th className="th min-w-[16rem]">Colour Name</th>
                 <th className="th w-32">Size</th>
                 <th className="th w-28">Thickness</th>
@@ -118,11 +133,21 @@ export function StockEntryForm({
                   <tr key={f.key} className="align-top">
                     <td className="td text-xs text-gray-400">{i + 1}</td>
                     <td className="td">
+                      <select className="input input-sm" aria-label="Series Name" value={l.seriesId ?? ""} onChange={(ev) => pickSeries(i, ev.target.value)}>
+                        <option value="">All series</option>
+                        {series.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="td">
                       <ColourPicker
-                        colours={colours}
+                        colours={l.seriesId ? colours.filter((c) => c.seriesId === l.seriesId) : colours}
                         value={l.colourId}
-                        onChange={(id) => form.setValue(`lines.${i}.colourId`, id, { shouldValidate: true })}
-                        onAddNew={(name) => setAddFor({ index: i, name })}
+                        onChange={(id) => pickColour(i, id)}
+                        onAddNew={(name) => setAddFor({ index: i, name, seriesId: l.seriesId || undefined })}
                         invalid={!!le?.colourId}
                       />
                       {le?.colourId && <p className="field-error">{le.colourId.message}</p>}
@@ -200,11 +225,15 @@ export function StockEntryForm({
       <AddColourDialog
         open={!!addFor}
         initialName={addFor?.name}
+        initialSeriesId={addFor?.seriesId}
         onClose={() => setAddFor(null)}
         series={series}
         onAdded={(c) => {
           setColours((l) => [...l, c]);
-          if (addFor) form.setValue(`lines.${addFor.index}.colourId`, c.id, { shouldValidate: true });
+          if (addFor) {
+            form.setValue(`lines.${addFor.index}.seriesId`, c.seriesId);
+            form.setValue(`lines.${addFor.index}.colourId`, c.id, { shouldValidate: true });
+          }
         }}
       />
     </form>

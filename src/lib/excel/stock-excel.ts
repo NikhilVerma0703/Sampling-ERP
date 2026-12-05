@@ -13,7 +13,7 @@ export const STOCK_SHEET_NAME = "Stock Entry";
 type Field = "colour" | "series" | "code" | "size" | "thickness" | "finish" | "quantity" | "remarks";
 const SYNONYMS: Record<Field, string[]> = {
   colour: ["colour name", "color name", "colour", "color"],
-  series: ["series"],
+  series: ["series name", "series", "colour series", "color series"],
   code: ["colour code", "color code", "code"],
   size: ["size inches", "size", "size in inches"],
   thickness: ["thickness", "thk"],
@@ -40,8 +40,11 @@ export async function buildStockTemplate(opts: { colours: ColourRef[]; sizes: st
   opts.sizes.forEach((v, i) => (lists.getCell(i + 2, 1).value = v));
   opts.thicknesses.forEach((v, i) => (lists.getCell(i + 2, 2).value = v));
   opts.finishes.forEach((v, i) => (lists.getCell(i + 2, 3).value = v));
+  const seriesNames = [...new Set(opts.colours.map((c) => c.seriesName))];
+  seriesNames.forEach((v, i) => (lists.getCell(i + 2, 4).value = v));
 
   ws.columns = [
+    { header: "Series Name", width: 16 },
     { header: "Colour Name", width: 44 },
     { header: "Size (inches)", width: 13 },
     { header: "Thickness", width: 12 },
@@ -52,11 +55,12 @@ export async function buildStockTemplate(opts: { colours: ColourRef[]; sizes: st
   header(ws.getRow(1));
   const end = Math.max(2, opts.colours.length + 1);
   for (let r = 2; r <= 501; r++) {
-    ws.getCell(r, 1).dataValidation = { type: "list", allowBlank: true, formulae: [`'Colour List'!$D$2:$D$${end}`], showErrorMessage: true, errorStyle: "warning", error: "Not in the colour master. Add the colour in the ERP first." };
-    ws.getCell(r, 2).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$A$2:$A$${opts.sizes.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard size — click Yes to keep it." };
-    ws.getCell(r, 3).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$B$2:$B$${opts.thicknesses.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard thickness — click Yes to keep it." };
-    ws.getCell(r, 4).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$C$2:$C$${opts.finishes.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard finish — click Yes to keep it." };
-    ws.getCell(r, 5).dataValidation = { type: "whole", operator: "between", allowBlank: true, formulae: [1, MAX_LINE_QTY], showErrorMessage: true, error: "Whole number of pieces" };
+    ws.getCell(r, 1).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$D$2:$D$${Math.max(2, seriesNames.length + 1)}`], showErrorMessage: true, errorStyle: "warning", error: "Not a series in the colour master." };
+    ws.getCell(r, 2).dataValidation = { type: "list", allowBlank: true, formulae: [`'Colour List'!$D$2:$D$${end}`], showErrorMessage: true, errorStyle: "warning", error: "Not in the colour master. Add the colour in the ERP first." };
+    ws.getCell(r, 3).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$A$2:$A$${opts.sizes.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard size — click Yes to keep it." };
+    ws.getCell(r, 4).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$B$2:$B$${opts.thicknesses.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard thickness — click Yes to keep it." };
+    ws.getCell(r, 5).dataValidation = { type: "list", allowBlank: true, formulae: [`Lists!$C$2:$C$${opts.finishes.length + 1}`], showErrorMessage: true, errorStyle: "warning", error: "Not a standard finish — click Yes to keep it." };
+    ws.getCell(r, 6).dataValidation = { type: "whole", operator: "between", allowBlank: true, formulae: [1, MAX_LINE_QTY], showErrorMessage: true, error: "Whole number of pieces" };
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -85,6 +89,7 @@ export async function parseStockWorkbook(data: Buffer): Promise<{ ok: true; rows
       if (colourText && !colourText.includes("|") && (series || code)) colourText = [colourText, series, code].filter(Boolean).join(" | ");
       rows.push({
         rowNumber: r,
+        seriesText: series || undefined,
         colourText,
         size: get(row, "size"),
         thickness: get(row, "thickness"),

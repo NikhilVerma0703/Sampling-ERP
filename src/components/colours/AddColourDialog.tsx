@@ -20,25 +20,28 @@ export function AddColourDialog({
   series,
   onAdded,
   initialName,
+  initialSeriesId,
 }: {
   open: boolean;
   onClose: () => void;
   series: { id: string; name: string }[];
   onAdded: (c: ColourDto) => void;
   initialName?: string;
+  /** Pre-selects this series (e.g. the one already picked on the line). */
+  initialSeriesId?: string;
 }) {
   const [newSeries, setNewSeries] = useState(series.length === 0);
   const form = useForm<NewColourInput>({
     resolver: zodResolver(newColourSchema),
-    defaultValues: { seriesId: series[0]?.id ?? "", seriesName: "", code: "", name: initialName ?? "" },
+    defaultValues: { seriesId: initialSeriesId || series[0]?.id || "", seriesName: "", code: "", name: initialName ?? "" },
   });
   useEffect(() => {
     if (open) {
-      form.reset({ seriesId: series[0]?.id ?? "", seriesName: "", code: "", name: initialName ?? "" });
+      form.reset({ seriesId: initialSeriesId || series[0]?.id || "", seriesName: "", code: "", name: initialName ?? "" });
       setNewSeries(series.length === 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialName]);
+  }, [open, initialName, initialSeriesId]);
 
   const submit = form.handleSubmit(async (values) => {
     const res = await addColourAction({ ...values, seriesId: newSeries ? null : values.seriesId, seriesName: newSeries ? values.seriesName : null });

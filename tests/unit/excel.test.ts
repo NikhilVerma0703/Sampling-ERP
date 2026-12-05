@@ -7,6 +7,8 @@ import { validateRequestRows } from "@/lib/domain/request-rows";
 import { parseColourMaster } from "@/lib/excel/master-parser";
 import { parseRequestWorkbook } from "@/lib/excel/request-parser";
 import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
+import { validateStockRows } from "@/lib/domain/stock-rows";
+import { buildStockTemplate, parseStockWorkbook, STOCK_SHEET_NAME } from "@/lib/excel/stock-excel";
 
 const colours: ColourRef[] = [
   { id: "c1", name: "Echo White", code: "1001", seriesName: "Aurora" },
@@ -115,5 +117,36 @@ describe("colour master parser", () => {
     expect(byName["on"].warnings[0]).toMatch(/very short/);
     expect(byName["Alabster"].warnings[0]).toMatch(/Looks like "Alabaster"/);
     expect(res.rows).toHaveLength(6); // 4 coded + Super White + Alabster (kept, but flagged)
+  });
+});
+
+describe("stock template", () => {
+  it("starts with Series Name, then Colour Name; the colour must belong to the series given", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildStockTemplate({ colours, ...lists })) as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet(STOCK_SHEET_NAME)!;
+    expect((ws.getRow(1).values as unknown[]).slice(1)).toEqual(["Series Name", "Colour Name", "Size (inches)", "Thickness", "Finish Type", "Quantity", "Remarks"]);
+    expect(ws.getCell("A2").dataValidation).toMatchObject({ type: "list" });
+    expect(ws.getCell("B2").dataValidation).toMatchObject({ type: "list" });
+    expect(ws.getCell("F2").dataValidation).toMatchObject({ type: "whole" });
+    expect([2, 3].map((r) => wb.getWorksheet("Lists")!.getCell(r, 4).value)).toEqual(["Aurora", "Nebula"]);
+
+    const filled: (string | number)[][] = [
+      ["Aurora", "Echo White | Aurora | 1001", "5x10", "20mm", "Polish", 10, ""],
+      ["Nebula", "Alabaster", "8x12", "20mm", "Polish", 4, "plain name: the series column narrows it"],
+      ["Nebula", "Echo White | Aurora | 1001", "5x10", "20mm", "Honed", 2, "series and colour disagree"],
+      ["Nebula", "Echo White", "5x10", "8mm", "Polish", 3, "not in that series"],
+      ["", "Super White", "5x10", "20mm", "Polish", 1, "no series: the colour alone decides"],
+    ];
+    filled.forEach((r, i) => r.forEach((v, c) => (ws.getCell(2 + i, 1 + c).value = v)));
+    const parsed = await parseStockWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows.map((r) => r.seriesText)).toEqual(["Aurora", "Nebula", "Nebula", "Nebula", undefined]);
+
+    const res = validateStockRows(parsed.rows, { matcher: new ColourMatcher(colours), knownSpecs: new Set() });
+    expect(res.map((r) => r.values?.colour.id ?? null)).toEqual(["c1", "c2", null, null, "c3"]);
+    expect(res[2].errors).toEqual([{ field: "colour", message: '"Echo White" is in series Aurora, not Nebula' }]);
+    expect(res[2].suggestions.map((c) => c.id)).toEqual(["c1"]);
+    expect(res[3].errors[0]).toMatchObject({ field: "colour", message: 'Colour "Echo White" was not found in series "Nebula"' });
   });
 });

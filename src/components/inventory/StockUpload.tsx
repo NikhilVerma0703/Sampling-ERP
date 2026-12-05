@@ -106,7 +106,8 @@ export function StockUpload({ colours, today }: { colours: PickerColour[]; today
               <thead className="sticky top-0 z-10">
                 <tr>
                   <th className="th">Row</th>
-                  <th className="th min-w-[16rem]">Colour</th>
+                  <th className="th">Series Name</th>
+                  <th className="th min-w-[16rem]">Colour Name</th>
                   <th className="th">Size</th>
                   <th className="th">Thickness</th>
                   <th className="th">Finish</th>
@@ -116,14 +117,16 @@ export function StockUpload({ colours, today }: { colours: PickerColour[]; today
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {effective.map((r) => {
-                  const colourErr = rows.find((x) => x.rowNumber === r.rowNumber)!.errors.some((e) => e.field === "colour");
+                  const colourErr = rows.find((x) => x.rowNumber === r.rowNumber)!.errors.find((e) => e.field === "colour");
+                  const picked = colours.find((c) => c.id === picks[String(r.rowNumber)]);
                   return (
                     <tr key={r.rowNumber} className={cn(r.errors.length > 0 && "bg-red-50/50")}>
                       <td className="td text-xs text-gray-500">{r.rowNumber}</td>
+                      <td className="td text-sm">{picked?.seriesName ?? r.values?.colour.seriesName ?? r.input.seriesText ?? "—"}</td>
                       <td className="td">
                         {colourErr ? (
                           <div className="space-y-1">
-                            <div className="text-xs text-red-600">“{r.input.colourText}” not recognised — pick the colour:</div>
+                            <div className="text-xs text-red-600">{colourErr.message} — pick the colour:</div>
                             <ColourPicker
                               colours={colours}
                               value={picks[String(r.rowNumber)]}
@@ -132,7 +135,7 @@ export function StockUpload({ colours, today }: { colours: PickerColour[]; today
                             />
                           </div>
                         ) : (
-                          <span className="text-sm">{r.values ? `${r.values.colour.name} · ${r.values.colour.seriesName}${r.values.colour.code ? ` · ${r.values.colour.code}` : ""}` : r.input.colourText}</span>
+                          <span className="text-sm">{r.values ? `${r.values.colour.name}${r.values.colour.code ? ` · ${r.values.colour.code}` : ""}` : r.input.colourText}</span>
                         )}
                       </td>
                       <td className="td">{r.values?.size.value ?? r.input.size}</td>
