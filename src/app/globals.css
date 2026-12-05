@@ -51,4 +51,10 @@ table { font-variant-numeric: tabular-nums; }
   .th { @apply whitespace-nowrap bg-gray-50 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500; }
   .td { @apply px-3 py-2.5 align-top text-sm text-gray-800; }
   .num { @apply text-right tabular-nums; }
+
+  /* Ruled grid for register-style tables (DataTable grid): every row and column
+     divided, a firmer line under the header, the card border as the frame. */
+  .table-grid { @apply border-collapse; }
+  .table-grid > thead > tr > th { @apply border-b border-r border-b-gray-300 border-r-gray-200 bg-gray-100/80 py-3 text-gray-600 last:border-r-0; }
+  .table-grid > tbody > tr > td { @apply border-b border-r border-gray-200 py-2 last:border-r-0; }
 }

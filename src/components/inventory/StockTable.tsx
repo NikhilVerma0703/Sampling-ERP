@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 
 type Opt = { value: string; label: string };
 const n = (x: number) => x.toLocaleString("en-IN");
-const plural = (x: number, word: string) => `${n(x)} ${word}${x === 1 ? "" : "s"}`;
 const sameSize = (a: StockRow | undefined, b: StockRow) => !!a && a.colourId === b.colourId && a.size === b.size;
 
 /**
@@ -45,12 +44,12 @@ export function StockTable({
   const { update } = useQueryUpdater();
 
   const common: ColumnDef<StockRow, unknown>[] = [
-    { accessorKey: "thickness", header: "Thickness" },
-    { accessorKey: "finish", header: "Finish" },
+    { accessorKey: "thickness", header: "Thickness", meta: { className: "w-28" } },
+    { accessorKey: "finish", header: "Finish", meta: { className: "w-32" } },
     {
       accessorKey: "quantity",
       header: () => <SortHeader label="Balance" sortKey="quantity" defaultDir="desc" />,
-      meta: { label: "Balance", className: "num" },
+      meta: { label: "Balance", className: "num w-28 bg-gray-50/60" },
       cell: ({ row }) => {
         const r = row.original;
         return <span className={cn("font-semibold", r.quantity === 0 ? "text-red-600" : "text-gray-900")}>{n(r.quantity)}</span>;
@@ -59,23 +58,28 @@ export function StockTable({
     {
       accessorKey: "openDemand",
       header: "Open demand",
-      meta: { className: "num" },
+      meta: { className: "num w-32" },
       cell: ({ row }) => (row.original.openDemand ? n(row.original.openDemand) : <span className="text-gray-300">0</span>),
     },
     {
       accessorKey: "free",
       header: "Free after demand",
-      meta: { className: "num" },
+      meta: { className: "num w-40" },
       cell: ({ row }) => {
         const f = row.original.free;
-        return <span className={cn(f < 0 ? "font-semibold text-red-600" : "text-gray-700")}>{f < 0 ? `Short ${n(-f)}` : n(f)}</span>;
+        return f < 0 ? (
+          <span className="inline-flex rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">Short {n(-f)}</span>
+        ) : (
+          <span className="text-gray-700">{n(f)}</span>
+        );
       },
     },
-    { accessorKey: "updatedAt", header: () => <SortHeader label="Last movement" sortKey="updatedAt" defaultDir="desc" />, meta: { label: "Last movement" }, cell: ({ row }) => <span className="text-xs text-gray-500">{formatDateTime(row.original.updatedAt)}</span> },
+    { accessorKey: "updatedAt", header: () => <SortHeader label="Last movement" sortKey="updatedAt" defaultDir="desc" />, meta: { label: "Last movement", className: "w-48" }, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-gray-500">{formatDateTime(row.original.updatedAt)}</span> },
     {
       id: "history",
       header: "",
       enableHiding: false,
+      meta: { className: "w-12 text-center" },
       cell: ({ row }) => (
         <Link href={`/inventory/transactions?stockItemId=${row.original.id}`} className="btn-ghost btn-sm" title="Transaction history">
           <History className="h-3.5 w-3.5" />
@@ -85,12 +89,12 @@ export function StockTable({
   ];
 
   const flat: ColumnDef<StockRow, unknown>[] = [
-    { accessorKey: "seriesName", header: "Series" },
-    { accessorKey: "code", header: () => <SortHeader label="Code" sortKey="code" />, meta: { label: "Code" }, cell: ({ row }) => <span className="font-mono text-xs">{row.original.code ?? "—"}</span> },
+    { accessorKey: "seriesName", header: "Series", meta: { className: "w-32" } },
+    { accessorKey: "code", header: () => <SortHeader label="Code" sortKey="code" />, meta: { label: "Code", className: "w-24" }, cell: ({ row }) => <span className="font-mono text-xs">{row.original.code ?? "—"}</span> },
     {
       accessorKey: "colourName",
       header: () => <SortHeader label="Colour Name" sortKey="colour" />,
-      meta: { label: "Colour Name" },
+      meta: { label: "Colour Name", className: "min-w-[12rem]" },
       cell: ({ row }) => (
         <span className="font-medium">
           {row.original.colourName}
@@ -98,34 +102,48 @@ export function StockTable({
         </span>
       ),
     },
-    { accessorKey: "size", header: () => <SortHeader label="Size" sortKey="size" />, meta: { label: "Size" } },
+    { accessorKey: "size", header: () => <SortHeader label="Size" sortKey="size" />, meta: { label: "Size", className: "w-28" } },
     ...common,
   ];
 
-  // Series and colour are the headings; the size (with its number) shows once per block.
+  // Rows of one size block on this page: the first row's size cell spans them all.
+  // (0 = covered by the cell above).
+  const sizeSpan = useMemo(() => {
+    const span = new Map<string, number>();
+    let first = "";
+    rows.forEach((r, i) => {
+      if (i > 0 && sameSize(rows[i - 1], r)) {
+        span.set(r.id, 0);
+        span.set(first, span.get(first)! + 1);
+      } else {
+        first = r.id;
+        span.set(r.id, 1);
+      }
+    });
+    return span;
+  }, [rows]);
+
+  // Series and colour are the headings; each size (with its number) is one merged cell.
   const tree: ColumnDef<StockRow, unknown>[] = [
     {
       id: "groupSize",
       accessorKey: "size",
       header: "Size",
       enableHiding: false,
-      meta: { className: "pl-12" },
-      cell: ({ row, table }) => {
+      meta: { className: "w-40 bg-gray-50/60 !pl-10", rowSpan: (r: StockRow) => sizeSpan.get(r.id) ?? 1 },
+      cell: ({ row }) => {
         const r = row.original;
-        if (!r.group || sameSize(table.getRowModel().rows[row.index - 1]?.original, r)) return null;
+        if (!r.group) return null;
         return (
-          <span className="whitespace-nowrap">
-            <span className="mr-2 text-xs tabular-nums text-gray-400">{groupNumber(r.group, "size")}</span>
-            <span className="font-medium text-gray-900">{r.size}</span>
+          <span className="flex items-baseline gap-2 whitespace-nowrap">
+            <span className="text-xs tabular-nums text-gray-400">{groupNumber(r.group, "size")}</span>
+            <span className="font-semibold text-gray-900">{r.size}</span>
           </span>
         );
       },
     },
     ...common,
   ];
-
-  // Rows that continue a size block on this page get a lighter line above them.
-  const continuing = useMemo(() => new Set(rows.flatMap((r, i) => (grouped && sameSize(rows[i - 1], r) ? [r.id] : []))), [rows, grouped]);
 
   const headings = (r: StockRow, prev: StockRow | undefined, colSpan: number) => {
     const g = r.group;
@@ -135,31 +153,28 @@ export function StockTable({
     return (
       <>
         {newSeries && (
-          <tr className="bg-brand-50">
-            <td colSpan={colSpan} className="px-3 py-2">
+          <tr>
+            <td colSpan={colSpan} className="border-l-4 !border-b-brand-200 !border-l-brand bg-brand-50 !py-2.5 px-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-brand px-1.5 text-xs font-semibold tabular-nums text-white">{g.seriesNo}</span>
-                <span className="text-sm font-semibold uppercase tracking-wide text-brand-800">{r.seriesName}</span>
+                <span className="text-sm font-bold uppercase tracking-wider text-brand-800">{r.seriesName}</span>
+                <span className="text-[11px] font-medium uppercase tracking-wide text-brand-700/70">Series</span>
                 {!g.seriesStart && <span className="text-xs text-gray-500">(continued)</span>}
-                <span className="ml-auto text-xs text-gray-600">
-                  {plural(g.series.colours, "colour")} · {plural(g.series.combinations, "combination")} · <b className="text-gray-900">{n(g.series.pieces)}</b> pcs
-                </span>
+                <Totals className="divide-brand-200" items={[[g.series.colours, "colour"], [g.series.combinations, "combination"], [g.series.pieces, "pc"]]} />
               </div>
             </td>
           </tr>
         )}
         {newColour && (
-          <tr className="bg-gray-50/80">
-            <td colSpan={colSpan} className="py-2 pl-7 pr-3">
+          <tr>
+            <td colSpan={colSpan} className="border-l-4 !border-l-brand-200 bg-gray-50 !py-2 pl-6 pr-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-xs font-semibold tabular-nums text-gray-500">{groupNumber(g, "colour")}</span>
+                <span className="min-w-[2rem] text-xs font-semibold tabular-nums text-gray-500">{groupNumber(g, "colour")}</span>
                 <span className="font-semibold text-gray-900">{r.colourName}</span>
-                {r.code && <span className="font-mono text-xs text-gray-500">{r.code}</span>}
+                {r.code && <span className="rounded border border-gray-300 bg-white px-1.5 py-px font-mono text-[11px] text-gray-600">{r.code}</span>}
                 {r.colourStatus === "DISCONTINUED" && <Badge tone="amber">Discontinued</Badge>}
                 {!g.colourStart && <span className="text-xs text-gray-500">(continued)</span>}
-                <span className="ml-auto text-xs text-gray-600">
-                  {plural(g.colour.combinations, "combination")} · <b className="text-gray-900">{n(g.colour.pieces)}</b> pcs
-                </span>
+                <Totals className="divide-gray-300" items={[[g.colour.combinations, "combination"], [g.colour.pieces, "pc"]]} />
               </div>
             </td>
           </tr>
@@ -174,8 +189,8 @@ export function StockTable({
       columns={grouped ? tree : flat}
       data={rows}
       getRowId={(r) => r.id}
+      grid
       renderBeforeRow={grouped ? headings : undefined}
-      rowClassName={(r) => (continuing.has(r.id) ? "!border-t-gray-50" : undefined)}
       toolbar={
         <>
           <SearchBox placeholder="Search colour, code, series…" />
@@ -203,5 +218,19 @@ export function StockTable({
       footer={<Pagination page={page} pageSize={pageSize} total={total} />}
       empty={<div className="p-10 text-center text-sm text-gray-500">No stock matches. Add stock from “Add / Adjust Stock”.</div>}
     />
+  );
+}
+
+/** Heading totals as divided figures: "6 colours | 70 combinations | 1,007 pcs". */
+function Totals({ items, className }: { items: [number, string][]; className?: string }) {
+  return (
+    <span className={cn("ml-auto flex items-center divide-x text-xs text-gray-600", className)}>
+      {items.map(([value, word]) => (
+        <span key={word} className="px-3 last:pr-0">
+          <b className="font-semibold tabular-nums text-gray-900">{n(value)}</b> {word}
+          {value === 1 ? "" : "s"}
+        </span>
+      ))}
+    </span>
   );
 }

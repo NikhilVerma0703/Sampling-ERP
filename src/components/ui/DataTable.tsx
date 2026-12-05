@@ -20,6 +20,14 @@ import { cn } from "@/lib/utils";
 
 export type { ColumnDef };
 
+type Meta<T> = {
+  label?: string;
+  className?: string;
+  /** Merges this cell down over following rows: the number of rows it covers, or 0 when a cell above covers it. */
+  rowSpan?: (row: T) => number;
+};
+const metaOf = <T,>(c: { columnDef: ColumnDef<T, unknown> }) => c.columnDef.meta as Meta<T> | undefined;
+
 export function DataTable<T>({
   columns,
   data,
@@ -31,6 +39,7 @@ export function DataTable<T>({
   footer,
   rowClassName,
   renderBeforeRow,
+  grid = false,
 }: {
   columns: ColumnDef<T, unknown>[];
   data: T[];
@@ -43,6 +52,8 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string | undefined;
   /** Extra full-width rows (e.g. group headings) placed before a row; `prev` is the row above it on this page. */
   renderBeforeRow?: (row: T, prev: T | undefined, colSpan: number) => React.ReactNode;
+  /** Ruled grid: borders between every row and column (see .table-grid). */
+  grid?: boolean;
 }) {
   const [visibility, setVisibility] = useState<VisibilityState>({});
   const [expanded, setExpanded] = useState({});
@@ -81,20 +92,21 @@ export function DataTable<T>({
         <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
         <ColumnMenu table={table} />
       </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-100">
+      {/* Grid: the last row's bottom lines (merged cells too) tuck under the footer's own line. */}
+      <div className={cn("overflow-x-auto", grid && "overflow-y-hidden")}>
+        <table className={cn("min-w-full", grid ? "table-grid -mb-px" : "divide-y divide-gray-100")}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((h) => (
-                  <th key={h.id} className={cn("th", (h.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                  <th key={h.id} className={cn("th", metaOf(h.column)?.className)}>
                     {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
                   </th>
                 ))}
               </tr>
             ))}
           </thead>
-          <tbody className="divide-y divide-gray-100 bg-white">
+          <tbody className={cn("bg-white", !grid && "divide-y divide-gray-100")}>
             {table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={table.getVisibleLeafColumns().length}>{empty ?? <div className="p-8 text-center text-sm text-gray-500">No records</div>}</td>
@@ -103,12 +115,17 @@ export function DataTable<T>({
               table.getRowModel().rows.map((row, i, all) => (
                 <Fragment key={row.id}>
                   {renderBeforeRow?.(row.original, all[i - 1]?.original, row.getVisibleCells().length)}
-                  <tr className={cn("transition hover:bg-gray-50/70", row.getIsExpanded() && "bg-brand-50/30", rowClassName?.(row.original))}>
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className={cn("td", (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
+                  <tr className={cn("transition", grid ? "hover:bg-brand-50/40" : "hover:bg-gray-50/70", row.getIsExpanded() && "bg-brand-50/30", rowClassName?.(row.original))}>
+                    {row.getVisibleCells().map((cell) => {
+                      const meta = metaOf(cell.column);
+                      const span = meta?.rowSpan?.(row.original);
+                      if (span === 0) return null;
+                      return (
+                        <td key={cell.id} rowSpan={span && span > 1 ? span : undefined} className={cn("td", meta?.className)}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
                   </tr>
                   {row.getIsExpanded() && renderSubRow && (
                     <tr>
