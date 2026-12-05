@@ -40,7 +40,7 @@ export default async function MisPage({ searchParams }: { searchParams: Promise<
       </div>
 
       <p className="mt-4 text-xs text-gray-400">
-        Request figures are counted by request date: what was issued against a request counts with that request. Pending is what is still to issue on open (Pending / Other)
+        Request figures are counted by request date: what was issued against a request counts with that request. Pending is what is still to issue on open (not set / Pending / Other)
         requests. Stock is on hand now.
       </p>
     </>

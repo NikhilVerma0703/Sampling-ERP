@@ -162,9 +162,9 @@ describe("Request History / Search", () => {
     expect(res.requests.map((r) => r.customerName)).toEqual(["Stone Co", "Acme Kitchens"]); // newest first
   });
 
-  it("includes pending and dispatched requests, with transport details", async () => {
+  it("includes open (status not set) and dispatched requests, with transport details", async () => {
     const res = await search({ customer: "stone" });
-    expect(res.requests.map((r) => r.status)).toEqual(["DISPATCHED", "PENDING"]);
+    expect(res.requests.map((r) => r.status)).toEqual(["DISPATCHED", null]);
     expect(res.requests[0]).toMatchObject({ transportMode: "COURIER", trackingNumber: "BD99" });
     expect(res.requests[0].items[0]).toMatchObject({ colourName: "Brilliant White", seriesName: "Aurora", colourCode: "1003", size: "5×10", quantity: 4, remaining: 4 });
   });
@@ -172,6 +172,7 @@ describe("Request History / Search", () => {
   it("filters by date range and status, and ignores invalid filter values", async () => {
     expect((await search({ from: "2026-06-01", to: "2026-11-30" })).total).toBe(2);
     expect((await search({ status: "DISPATCHED" })).total).toBe(1);
+    expect((await search({ status: "NONE" })).total).toBe(3); // Live Status not set yet
     expect((await search({ status: "NOT_A_STATUS" })).total).toBe(4);
   });
 

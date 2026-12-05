@@ -16,8 +16,8 @@ import { historyNameSuggestions } from "../history";
 /** Joins every line-level MIS query starts from: request_items i, sample_requests r, colours c. */
 export const LINES_FROM = Prisma.sql`FROM request_items i JOIN sample_requests r ON r.id = i.request_id JOIN colours c ON c.id = i.colour_id`;
 
-/** Pieces still to issue: only on open requests (Pending / Other), as in Request Management. */
-export const PENDING_QTY = Prisma.sql`CASE WHEN r.status IN ('PENDING', 'OTHER') THEN i.quantity - i.issued_qty ELSE 0 END`;
+/** Pieces still to issue: only on open requests (status not set, Pending or Other), as in Request Management. */
+export const PENDING_QTY = Prisma.sql`CASE WHEN r.status IS NULL OR r.status IN ('PENDING', 'OTHER') THEN i.quantity - i.issued_qty ELSE 0 END`;
 
 /** Pieces never issued on requests already closed (Completed / Dispatched). */
 export const CLOSED_UNISSUED_QTY = Prisma.sql`CASE WHEN r.status IN ('COMPLETED', 'DISPATCHED') THEN i.quantity - i.issued_qty ELSE 0 END`;

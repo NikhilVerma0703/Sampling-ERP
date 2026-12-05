@@ -24,14 +24,14 @@ export type ReportMeta = {
 
 const REQUESTED: ReportColumn = { key: "requested", label: "Requested (pcs)", kind: "qty", total: "sum", width: 11, hint: "Pieces requested on the lines in scope" };
 const ISSUED: ReportColumn = { key: "issued", label: "Issued (pcs)", kind: "qty", total: "sum", width: 10, hint: "Pieces issued (dispatched) against those lines" };
-const PENDING: ReportColumn = { key: "pending", label: "Pending (pcs)", kind: "qty", total: "sum", width: 10, hint: "Pieces still to issue on open (Pending / Other) requests" };
+const PENDING: ReportColumn = { key: "pending", label: "Pending (pcs)", kind: "qty", total: "sum", width: 10, hint: "Pieces still to issue on open (not set / Pending / Other) requests" };
 const FULFIL: ReportColumn = { key: "fulfilment", label: "Fulfilment", kind: "pct", total: { ratio: ["issued", "requested"] }, width: 10, hint: "Issued ÷ requested pieces" };
 const SHARE: ReportColumn = { key: "share", label: "Share of demand", kind: "pct", total: "sum", width: 10, hint: "This row's requested pieces ÷ all requested pieces in scope" };
 const LINES: ReportColumn = { key: "lines", label: "Colour lines", kind: "int", total: "sum", width: 9, hint: "Request lines (one per colour + specification)" };
 
 const COMMON_NOTES = [
   "Request figures are by request date: what was issued against a request counts with that request.",
-  "Pending = pieces still to issue on Pending / Other requests. Pieces left unissued on Completed / Dispatched requests are not pending.",
+  "Pending = pieces still to issue on open requests (Live Status not set, Pending or Other). Pieces left unissued on Completed / Dispatched requests are not pending.",
   "Quantities are pieces. Request counts are counted separately and never added to pieces.",
 ];
 
@@ -101,7 +101,7 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
       { key: "rank", label: "Rank", kind: "int", width: 6, hint: "By pieces requested" },
       { key: "customer", label: "Customer", kind: "text", width: 26, hrefKey: "historyHref" },
       { key: "requests", label: "Requests", kind: "int", total: "sum", width: 9 },
-      { key: "openRequests", label: "Open requests", kind: "int", total: "sum", width: 9, hint: "Pending / Other" },
+      { key: "openRequests", label: "Open requests", kind: "int", total: "sum", width: 9, hint: "Live Status not set, Pending or Other" },
       LINES,
       REQUESTED,
       ISSUED,
@@ -126,7 +126,7 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
       { key: "rank", label: "Rank", kind: "int", width: 6, hint: "By pieces requested" },
       { key: "salesperson", label: "Salesperson", kind: "text", width: 20, hrefKey: "historyHref" },
       { key: "requests", label: "Requests", kind: "int", total: "sum", width: 9 },
-      { key: "openRequests", label: "Open", kind: "int", total: "sum", width: 7, hint: "Pending / Other requests" },
+      { key: "openRequests", label: "Open", kind: "int", total: "sum", width: 7, hint: "Requests with Live Status not set, Pending or Other" },
       { key: "completedRequests", label: "Completed", kind: "int", total: "sum", width: 9 },
       { key: "dispatchedRequests", label: "Dispatched", kind: "int", total: "sum", width: 9 },
       { key: "customers", label: "Customers", kind: "int", width: 9, hint: "Different customers" },

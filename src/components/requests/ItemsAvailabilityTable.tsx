@@ -19,8 +19,11 @@ export function ItemsAvailabilityTable({
   items,
   actions,
   stockLines,
+  numberPrefix,
 }: {
   items: Item[];
+  /** The request's row number, so lines read 3.1, 3.2 … under request 3. */
+  numberPrefix?: string;
   actions?: (item: RequestItemView) => React.ReactNode;
   stockLines?: StockLine[];
 }) {
@@ -66,10 +69,10 @@ export function ItemsAvailabilityTable({
           </button>
         </div>
       )}
-      <table className="min-w-full divide-y divide-gray-100 text-sm">
+      <table className="table-grid min-w-full text-sm">
         <thead>
           <tr>
-            <th className="th">#</th>
+            <th className="th w-14">No.</th>
             <th className="th">Colour Name</th>
             <th className="th">Series · Code</th>
             <th className="th">Size</th>
@@ -87,7 +90,7 @@ export function ItemsAvailabilityTable({
             {actions && <th className="th" />}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody>
           {items.map((i) => {
             const a = i.availability;
             const st = analyses.get(i.id);
@@ -99,10 +102,10 @@ export function ItemsAvailabilityTable({
                     {st ? (
                       <button type="button" onClick={() => toggle(i.id)} className="inline-flex items-center gap-0.5 rounded p-0.5 hover:bg-gray-100" aria-expanded={isOpen} title="Stock options for this colour">
                         {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        {i.lineNo}
+                        {numberPrefix ? `${numberPrefix}.${i.lineNo}` : i.lineNo}
                       </button>
                     ) : (
-                      i.lineNo
+                      <span className="tabular-nums">{numberPrefix ? `${numberPrefix}.${i.lineNo}` : i.lineNo}</span>
                     )}
                   </td>
                   <td className="td font-medium">

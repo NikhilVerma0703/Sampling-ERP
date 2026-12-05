@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { Download, FileUp, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/SectionTabs";
 import { RequestsTable } from "@/components/requests/RequestsTable";
 import { PageHeader } from "@/components/ui/basics";
@@ -22,11 +23,19 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Request Management"
-        description="All sample requests, latest first. Expand a request to see every colour line with requested, available and shortage quantities. Availability is recalculated from live stock every time this page loads."
+        description="All sample requests, latest first: from Excel uploads and from the Request Form, in one list. Expand a request to see its colour lines (1.1, 1.2 …) with requested, issued, available and shortage. Live Status, Mode of Transport and Remarks stay blank until you set them."
         actions={
-          <a href={`/api/export/requests?${exportQs}`} className="btn-secondary">
-            <Download className="h-4 w-4" /> Export Excel
-          </a>
+          <>
+            <a href={`/api/export/requests?${exportQs}`} className="btn-secondary">
+              <Download className="h-4 w-4" /> Export Excel
+            </a>
+            <Link href="/uploads" className="btn-secondary">
+              <FileUp className="h-4 w-4" /> Upload Excel
+            </Link>
+            <Link href="/request-form" className="btn-primary">
+              <Plus className="h-4 w-4" /> New request
+            </Link>
+          </>
         }
       />
       <SectionTabs section="requests" />

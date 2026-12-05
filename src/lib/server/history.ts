@@ -36,7 +36,7 @@ export function historyParams(get: (k: string) => string | undefined): HistoryPa
     salesperson: text("salesperson"),
     from: date("from"),
     to: date("to"),
-    status: status && STATUSES.includes(status as RequestStatus) ? status : undefined,
+    status: status && (status === "NONE" || STATUSES.includes(status as RequestStatus)) ? status : undefined,
     transport: transport && TRANSPORTS.includes(transport as TransportMode) ? transport : undefined,
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: [10, 25, 50, 100].includes(pageSize) ? pageSize : 25,
@@ -49,7 +49,7 @@ export function historyWhere(p: HistoryParams): Prisma.SampleRequestWhereInput {
   if (p.salesperson) and.push({ salesperson: { contains: p.salesperson, mode: "insensitive" } });
   if (p.from) and.push({ requestDate: { gte: isoToDbDate(p.from) } });
   if (p.to) and.push({ requestDate: { lte: isoToDbDate(p.to) } });
-  if (p.status) and.push({ status: p.status as RequestStatus });
+  if (p.status) and.push({ status: p.status === "NONE" ? null : (p.status as RequestStatus) });
   if (p.transport) and.push({ transportMode: p.transport as TransportMode });
   return and.length ? { AND: and } : {};
 }

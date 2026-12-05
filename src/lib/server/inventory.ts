@@ -193,7 +193,7 @@ export type StockRow = {
   thickness: string;
   finish: string;
   quantity: number;
-  /** Un-issued quantity on open (Pending / Other) requests for this exact combination. */
+  /** Un-issued quantity on open (status not set / Pending / Other) requests for this exact combination. */
   openDemand: number;
   /** quantity − openDemand (can be negative = shortage against open requests). */
   free: number;
@@ -210,7 +210,7 @@ export async function openDemandMap(db: Tx = prisma, excludeRequestId?: string):
            COUNT(DISTINCT i.request_id) AS requests
     FROM request_items i
     JOIN sample_requests r ON r.id = i.request_id
-    WHERE r.status IN ('PENDING', 'OTHER') AND i.quantity > i.issued_qty
+    WHERE (r.status IS NULL OR r.status IN ('PENDING', 'OTHER')) AND i.quantity > i.issued_qty
       AND (${excludeRequestId ?? null}::text IS NULL OR r.id <> ${excludeRequestId ?? null}::text)
     GROUP BY 1`;
   return new Map(rows.map((r) => [r.k, { qty: Number(r.qty), requests: Number(r.requests) }]));

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { AvailabilityState } from "@/lib/domain/availability";
 import { AVAILABILITY_LABEL } from "@/lib/domain/availability";
-import { REQUEST_STATUS_LABEL, type RequestStatusName } from "@/lib/domain/constants";
+import { statusLabel, type RequestStatusName } from "@/lib/domain/constants";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
@@ -76,8 +76,16 @@ export function AvailabilityBadge({ state, className }: { state: AvailabilitySta
 
 export const STATUS_TONE: Record<RequestStatusName, Tone> = { PENDING: "amber", COMPLETED: "green", DISPATCHED: "blue", OTHER: "violet" };
 
-export function StatusBadge({ status, other }: { status: RequestStatusName; other?: string | null }) {
-  return <Badge tone={STATUS_TONE[status]}>{status === "OTHER" && other ? other : REQUEST_STATUS_LABEL[status]}</Badge>;
+/** Live Status; a request whose status hasn't been set yet shows an empty "Not set" outline. */
+export function StatusBadge({ status, other, className }: { status: RequestStatusName | null; other?: string | null; className?: string }) {
+  if (!status) return <span className="inline-flex items-center rounded-md border border-dashed border-gray-300 px-1.5 py-0.5 text-xs text-gray-400">Not set</span>;
+  const label = statusLabel(status, other);
+  // A long custom ("Other") status is cut with an ellipsis when className caps the width; the full text is on hover.
+  return (
+    <Badge tone={STATUS_TONE[status]} className={className} title={label}>
+      <span className="truncate">{label}</span>
+    </Badge>
+  );
 }
 
 export function StatCard({

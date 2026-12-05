@@ -3,21 +3,26 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { normaliseFinish, normaliseSize, normaliseThickness } from "@/lib/domain/normalize";
+import { listColours } from "@/lib/server/colours";
+import { specLists } from "@/lib/server/lookups";
 import {
   addRequestItems,
   createDispatch,
   createRequest,
   deleteRequest,
   deleteRequestItem,
+  editRequest,
   patchRequest,
   updateRequest,
   updateRequestItem,
 } from "@/lib/server/requests";
 import { fail, ok, type ActionResult } from "@/lib/server/result";
 import {
+  deleteRequestSchema,
   dispatchSchema,
   itemEditSchema,
   requestFormSchema,
+  requestEditSchema,
   requestPatchSchema,
   requestUpdateSchema,
   specEntrySchema,
@@ -34,6 +39,7 @@ function revalidateRequests(id?: string) {
   revalidatePath("/requests");
   revalidatePath("/mis", "layout");
   revalidatePath("/inventory");
+  revalidatePath("/history");
   if (id) revalidatePath(`/requests/${id}`);
 }
 
@@ -66,6 +72,26 @@ export async function updateRequestAction(id: string, input: unknown): Promise<A
     const r = await updateRequest(id, parsed.data);
     revalidateRequests(id);
     return ok(undefined, r.changed ? "Request updated" : "No changes to save");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Colours and size / thickness / finish lists for the Edit dialog, loaded when it is first opened. */
+export async function requestEditOptionsAction() {
+  const [colours, specs] = await Promise.all([listColours(), specLists()]);
+  return { colours, specs };
+}
+
+/** Saves the whole request from the Edit dialog (fields and colour lines) in one transaction. */
+export async function editRequestAction(id: string, input: unknown): Promise<ActionResult> {
+  const parsed = requestEditSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  try {
+    // Size / thickness / finish text is normalised and matched to the master lists inside editRequest.
+    const r = await editRequest(id, parsed.data);
+    revalidateRequests(id);
+    return ok(undefined, r.changed ? "Request saved" : "No changes to save");
   } catch (e) {
     return fail(e);
   }
@@ -127,11 +153,16 @@ export async function deleteItemAction(itemId: string): Promise<ActionResult> {
   }
 }
 
-export async function deleteRequestAction(id: string): Promise<ActionResult> {
+/** Deletes a request and its colour lines; `stock` says what happens to pieces already issued (see deleteRequest). */
+export async function deleteRequestAction(id: string, stock?: "KEEP" | "RETURN"): Promise<ActionResult> {
+  const parsed = deleteRequestSchema.safeParse({ id, stock });
+  if (!parsed.success) return { ok: false, error: "Choose what happens to the issued stock." };
   try {
-    await deleteRequest(id);
+    const r = await deleteRequest(parsed.data.id, parsed.data.stock);
     revalidateRequests();
-    return ok(undefined, "Request deleted");
+    revalidatePath("/inventory/transactions");
+    const tail = r.stock === "RETURN" ? `; ${r.pieces} pcs returned to stock` : r.stock === "KEEP" ? `; stock left as issued (${r.pieces} pcs)` : "";
+    return ok(undefined, `${r.requestNo} deleted${tail}`);
   } catch (e) {
     return fail(e);
   }

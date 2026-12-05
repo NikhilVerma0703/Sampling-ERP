@@ -177,7 +177,7 @@ async function customerReport(f: MisFilters): Promise<ReportData> {
       agg AS (
         SELECT lower(customer_name) AS k,
                COUNT(DISTINCT request_id)::int AS requests,
-               COUNT(DISTINCT request_id) FILTER (WHERE status IN ('PENDING', 'OTHER'))::int AS open_requests,
+               COUNT(DISTINCT request_id) FILTER (WHERE status IS NULL OR status IN ('PENDING', 'OTHER'))::int AS open_requests,
                COUNT(*)::int AS lines, SUM(quantity)::int AS requested, SUM(issued_qty)::int AS issued, SUM(pending)::int AS pending,
                COUNT(DISTINCT colour_id)::int AS colours,
                MIN(request_date) AS first_date, MAX(request_date) AS last_date
@@ -240,7 +240,7 @@ async function salespersonReport(f: MisFilters): Promise<ReportData> {
       agg AS (
         SELECT lower(salesperson) AS k,
                COUNT(DISTINCT request_id)::int AS requests,
-               COUNT(DISTINCT request_id) FILTER (WHERE status IN ('PENDING', 'OTHER'))::int AS open_requests,
+               COUNT(DISTINCT request_id) FILTER (WHERE status IS NULL OR status IN ('PENDING', 'OTHER'))::int AS open_requests,
                COUNT(DISTINCT request_id) FILTER (WHERE status = 'COMPLETED')::int AS completed_requests,
                COUNT(DISTINCT request_id) FILTER (WHERE status = 'DISPATCHED')::int AS dispatched_requests,
                COUNT(DISTINCT lower(customer_name))::int AS customers,

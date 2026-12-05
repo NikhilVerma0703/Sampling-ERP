@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { REQUEST_STATUS_LABEL } from "@/lib/domain/constants";
+import { statusLabel } from "@/lib/domain/constants";
 import { isoToDbDate, todayIso } from "@/lib/domain/dates";
 import { TRANSPORT_MODE_LABEL } from "@/lib/domain/constants";
 import { tableToXlsx } from "@/lib/excel/stock-excel";
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
         i.quantity,
         i.issuedQty,
         i.remaining,
-        r.status === "OTHER" && r.statusOther ? r.statusOther : REQUEST_STATUS_LABEL[r.status],
+        statusLabel(r.status, r.statusOther),
         r.transportMode ? TRANSPORT_MODE_LABEL[r.transportMode] : "",
         r.transportMode === "COURIER" ? r.trackingNumber : r.transportMode === "BY_HAND" ? r.handPersonName : r.transportMode === "OTHER" ? r.transportOther : null,
         r.dispatches.map((d) => d.dispatchNo).join(", "),

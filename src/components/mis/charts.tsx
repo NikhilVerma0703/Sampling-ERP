@@ -18,13 +18,17 @@ import { GRANULARITY_LABEL, bucketLabels, sharePct, type Granularity } from "@/l
 import { cn } from "@/lib/utils";
 
 const COLOR = { requested: "#257de0", issued: "#f47230", grid: "#e7e7e7", tick: "#666666" };
-const STATUS_ORDER: RequestStatusName[] = ["PENDING", "DISPATCHED", "COMPLETED", "OTHER"];
+// null = Live Status not set yet (shown only when there are any, in neutral grey).
+const STATUS_ORDER: (RequestStatusName | null)[] = [null, "PENDING", "DISPATCHED", "COMPLETED", "OTHER"];
 const STATUS_COLOR: Record<RequestStatusName, { fill: string; ink: string }> = {
   PENDING: { fill: "#f2a600", ink: "#0b0b0b" },
   DISPATCHED: { fill: "#257de0", ink: "#ffffff" },
   COMPLETED: { fill: "#008a17", ink: "#ffffff" },
   OTHER: { fill: "#6a4ce2", ink: "#ffffff" },
 };
+const NOT_SET_COLOR = { fill: "#b4b4b4", ink: "#0b0b0b" };
+const statusColor = (s: RequestStatusName | null) => (s ? STATUS_COLOR[s] : NOT_SET_COLOR);
+const statusName = (s: RequestStatusName | null) => (s ? REQUEST_STATUS_LABEL[s] : "Not set");
 
 const n = (x: number) => x.toLocaleString("en-IN");
 const tick = (v: number) => (Math.abs(v) >= 10000 ? `${Math.round(v / 100) / 10}K` : n(v));
@@ -366,33 +370,33 @@ export function SalespersonChart({ people, reportHref }: { people: Salesperson[]
 
 // ─────────────────────────── 4. Request status distribution ───────────────────────────
 
-export function StatusDistribution({ statuses }: { statuses: { status: RequestStatusName; requests: number }[] }) {
+export function StatusDistribution({ statuses }: { statuses: { status: RequestStatusName | null; requests: number }[] }) {
   const total = statuses.reduce((s, x) => s + x.requests, 0);
-  const shown = STATUS_ORDER.map((s) => ({ status: s, requests: statuses.find((x) => x.status === s)?.requests ?? 0 })).filter((s) => s.status !== "OTHER" || s.requests > 0);
+  const shown = STATUS_ORDER.map((s) => ({ status: s, requests: statuses.find((x) => x.status === s)?.requests ?? 0 })).filter((s) => (s.status !== "OTHER" && s.status !== null) || s.requests > 0);
   return (
     <ChartCard
       title="Request status distribution"
       subtitle={`Requests by live status · ${n(total)} request${total === 1 ? "" : "s"}`}
       table={{
         columns: [{ label: "Status" }, { label: "Requests", numeric: true }, { label: "Share", numeric: true }],
-        rows: shown.map((s) => [REQUEST_STATUS_LABEL[s.status], s.requests, `${sharePct(s.requests, total)}%`]),
+        rows: shown.map((s) => [statusName(s.status), s.requests, `${sharePct(s.requests, total)}%`]),
       }}
     >
       {total === 0 ? (
         <Empty text="No requests in this period" />
       ) : (
         <div className="flex h-full flex-col justify-center gap-5 py-2">
-          <div className="flex h-7 w-full gap-0.5" role="img" aria-label={shown.map((s) => `${REQUEST_STATUS_LABEL[s.status]} ${s.requests} (${sharePct(s.requests, total)}%)`).join(", ")}>
+          <div className="flex h-7 w-full gap-0.5" role="img" aria-label={shown.map((s) => `${statusName(s.status)} ${s.requests} (${sharePct(s.requests, total)}%)`).join(", ")}>
             {shown
               .filter((s) => s.requests > 0)
               .map((s) => {
                 const pct = sharePct(s.requests, total);
                 return (
                   <div
-                    key={s.status}
+                    key={s.status ?? "none"}
                     className="group relative flex h-7 min-w-[3px] items-center rounded px-2 text-xs font-semibold"
-                    style={{ width: `${(s.requests / total) * 100}%`, background: STATUS_COLOR[s.status].fill, color: STATUS_COLOR[s.status].ink }}
-                    title={`${REQUEST_STATUS_LABEL[s.status]}: ${n(s.requests)} request${s.requests === 1 ? "" : "s"} (${pct}%)`}
+                    style={{ width: `${(s.requests / total) * 100}%`, background: statusColor(s.status).fill, color: statusColor(s.status).ink }}
+                    title={`${statusName(s.status)}: ${n(s.requests)} request${s.requests === 1 ? "" : "s"} (${pct}%)`}
                   >
                     {/* The share is printed inside only when the block is wide enough for it. */}
                     {pct >= 12 && <span className="truncate">{pct}%</span>}
@@ -402,10 +406,10 @@ export function StatusDistribution({ statuses }: { statuses: { status: RequestSt
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
             {shown.map((s) => (
-              <li key={s.status} className="flex items-center justify-between gap-3 rounded-md border border-gray-100 px-3 py-2">
+              <li key={s.status ?? "none"} className="flex items-center justify-between gap-3 rounded-md border border-gray-100 px-3 py-2">
                 <span className="flex items-center gap-2 text-sm text-gray-700">
-                  <span className="h-3 w-3 rounded-sm" style={{ background: STATUS_COLOR[s.status].fill }} aria-hidden />
-                  {REQUEST_STATUS_LABEL[s.status]}
+                  <span className="h-3 w-3 rounded-sm" style={{ background: statusColor(s.status).fill }} aria-hidden />
+                  {statusName(s.status)}
                 </span>
                 <span className="text-sm">
                   <span className="font-semibold tabular-nums text-gray-900">{n(s.requests)}</span>

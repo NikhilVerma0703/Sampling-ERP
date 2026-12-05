@@ -173,7 +173,7 @@ describe("dispatch (the only thing that deducts stock)", () => {
     expect(ded).toMatchObject({ quantity: 4, delta: -4, balanceBefore: 10, balanceAfter: 6, requestId: r.id });
     // The history records the status transition itself, with a timestamp.
     const log = await prisma.auditLog.findFirstOrThrow({ where: { entityId: r.id, action: "dispatch" } });
-    expect(log.changes).toMatchObject({ pieces: 4, status: ["PENDING", "DISPATCHED"] });
+    expect(log.changes).toMatchObject({ pieces: 4, status: [null, "DISPATCHED"] }); // from not set
     expect(log.createdAt).toBeInstanceOf(Date);
   });
 
@@ -182,7 +182,8 @@ describe("dispatch (the only thing that deducts stock)", () => {
     const r = await newRequest(5);
     const first = await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 3 }]));
     expect(first.statusChanged).toBe(false);
-    expect((await prisma.sampleRequest.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("PENDING");
+    // Still open: a partial dispatch leaves the Live Status as it was (not set).
+    expect((await prisma.sampleRequest.findUniqueOrThrow({ where: { id: r.id } })).status).toBeNull();
     await addStock("1001", "5x10", 2);
     await createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 2 }]));
     expect(await onHand(echo.id)).toBe(0);
@@ -284,6 +285,11 @@ describe("Excel upload", () => {
     ]);
     const upload = await prisma.requestUpload.findFirstOrThrow();
     expect(upload).toMatchObject({ totalRows: 3, importedRows: 3, requestCount: 2, status: "IMPORTED" });
+    // The In-charge's own columns stay empty: the upload fills only what the sheet holds.
+    for (const r of reqs) {
+      expect(r).toMatchObject({ status: null, statusOther: null, transportMode: null, trackingNumber: null, handPersonName: null, transportOther: null, remarks: null });
+      expect(r.items.every((i) => i.issuedQty === 0)).toBe(true);
+    }
     // Uploading requests never touches stock.
     expect(await prisma.stockTransaction.count()).toBe(0);
   });
@@ -353,5 +359,16 @@ describe("request list", () => {
     expect(all.rows.map((r) => r.id)).toEqual([b.id, a.id]);
     const short = await listRequests({ availability: "SHORT" });
     expect(short.rows.map((r) => r.id)).toEqual([b.id]);
+  });
+
+  it("filters by Live Status, including requests whose status isn't set yet", async () => {
+    const a = await newRequest(1);
+    const b = await newRequest(2);
+    await prisma.sampleRequest.update({ where: { id: b.id }, data: { status: "COMPLETED" } });
+    expect((await listRequests({ status: "NONE" })).rows.map((r) => r.id)).toEqual([a.id]);
+    expect((await listRequests({ status: "COMPLETED" })).rows.map((r) => r.id)).toEqual([b.id]);
+    // Sorting by status puts not-set first going up, last going down.
+    expect((await listRequests({ sort: "status", dir: "asc" })).rows.map((r) => r.id)).toEqual([a.id, b.id]);
+    expect((await listRequests({ sort: "status", dir: "desc" })).rows.map((r) => r.id)).toEqual([b.id, a.id]);
   });
 });

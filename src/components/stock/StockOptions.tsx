@@ -122,7 +122,7 @@ export function StockOptionsPanel({
                 <th className="px-2.5 py-1.5 text-left font-semibold">Thickness</th>
                 <th className="px-2.5 py-1.5 text-left font-semibold">Finish</th>
                 <th className="px-2.5 py-1.5 text-right font-semibold">Available stock</th>
-                <th className="px-2.5 py-1.5 text-right font-semibold" title="Un-issued pieces of the same specification on other Pending / Other requests">
+                <th className="px-2.5 py-1.5 text-right font-semibold" title="Un-issued pieces of the same specification on other open (not set / Pending / Other) requests">
                   On other open requests
                 </th>
               </tr>

@@ -3,26 +3,71 @@
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, FileSpreadsheet, MessageSquareText, Pencil, Truck } from "lucide-react";
-import { patchRequestAction } from "@/app/actions/requests";
+import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, MessageSquareText, Pencil, Trash2, Truck } from "lucide-react";
+import { patchRequestAction, requestEditOptionsAction } from "@/app/actions/requests";
 import { AvailabilityBadge, Badge, StatusBadge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { ClearFilters, DateFilter, FilterSelect, Pagination, SearchBox, SortHeader } from "@/components/ui/ListControls";
 import { Modal } from "@/components/ui/Modal";
-import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, TRANSPORT_MODES, TRANSPORT_MODE_LABEL, type RequestStatusName } from "@/lib/domain/constants";
+import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, STATUS_NOT_SET, TRANSPORT_MODES, TRANSPORT_MODE_LABEL, type RequestStatusName } from "@/lib/domain/constants";
 import { formatDateTime, formatDay } from "@/lib/domain/dates";
 import type { RequestListRow } from "@/lib/server/requests";
+import { DeleteRequestDialog, type DeletableRequest } from "./DeleteRequestDialog";
+import { EditRequestDialog, type EditableRequest, type EditOptions } from "./EditRequestDialog";
 import { ItemsAvailabilityTable } from "./ItemsAvailabilityTable";
 import { TransportFields, transportSummary, type TransportValue } from "./TransportFields";
 
 type Editing =
-  | { kind: "status"; row: RequestListRow; value: RequestStatusName; other: string }
+  | { kind: "status"; row: RequestListRow; value: RequestStatusName | null; other: string }
   | { kind: "transport"; row: RequestListRow; value: TransportValue }
   | { kind: "remarks"; row: RequestListRow; value: string };
+
+const plural = (n: number, word: string) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
+
+function toEditable(r: RequestListRow): EditableRequest {
+  return {
+    id: r.id,
+    requestNo: r.requestNo,
+    requestDate: r.requestDate,
+    customerName: r.customerName,
+    salesperson: r.salesperson,
+    status: r.status,
+    statusOther: r.statusOther,
+    transport: { transportMode: r.transportMode, trackingNumber: r.trackingNumber, handPersonName: r.handPersonName, transportOther: r.transportOther },
+    remarks: r.remarks,
+    items: r.items.map((i) => ({ id: i.id, colourId: i.colourId, size: i.size, thickness: i.thickness, finish: i.finish, remarks: i.remarks, requested: i.availability.requested, issued: i.availability.issued })),
+  };
+}
+
+const toDeletable = (r: RequestListRow): DeletableRequest => ({
+  id: r.id,
+  requestNo: r.requestNo,
+  customerName: r.customerName,
+  lines: r.items.length,
+  requested: r.summary.requested,
+  issued: r.summary.issued,
+});
+
+// Pinned while the table scrolls sideways: expand + S.No + Request ID on the left, Actions on the right.
+const W_EXPAND = 40;
+const W_SNO = 52;
 
 export function RequestsTable({ rows, total, page, pageSize, salespersons }: { rows: RequestListRow[]; total: number; page: number; pageSize: number; salespersons: string[] }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
+  const [editRow, setEditRow] = useState<RequestListRow | null>(null);
+  const [deleteRow, setDeleteRow] = useState<RequestListRow | null>(null);
+  // Colours and spec lists for the Edit dialog: fetched the first time it opens, not on every list load.
+  const [options, setOptions] = useState<EditOptions | null>(null);
+
+  const openEdit = (r: RequestListRow) => {
+    setEditRow(r);
+    if (!options) {
+      requestEditOptionsAction()
+        .then(setOptions)
+        .catch(() => toast.error("Couldn't load the colour list. Close the dialog and try again."));
+    }
+  };
 
   const patch = async (id: string, data: Record<string, unknown>) => {
     setSaving(true);
@@ -36,59 +81,108 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
     return true;
   };
 
+  // Row number across pages; each request's colour lines are numbered under it (3.1, 3.2 …).
+  const sno = (index: number) => (page - 1) * pageSize + index + 1;
+
   const columns: ColumnDef<RequestListRow, unknown>[] = [
     {
       id: "expand",
-      header: "",
+      header: ({ table }) => (
+        <button
+          type="button"
+          onClick={table.getToggleAllRowsExpandedHandler()}
+          className="rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800"
+          aria-label={table.getIsAllRowsExpanded() ? "Hide all colour lines" : "Show all colour lines"}
+          title={table.getIsAllRowsExpanded() ? "Hide all colour lines" : "Show all colour lines"}
+        >
+          {table.getIsAllRowsExpanded() ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+        </button>
+      ),
       enableHiding: false,
+      meta: { className: "px-2 text-center", width: W_EXPAND, pin: { side: "left", offset: 0 } },
       cell: ({ row }) => (
-        <button type="button" onClick={row.getToggleExpandedHandler()} className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Show colour lines">
+        <button
+          type="button"
+          onClick={row.getToggleExpandedHandler()}
+          className="rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-800"
+          aria-label={row.getIsExpanded() ? "Hide colour lines" : "Show colour lines"}
+          aria-expanded={row.getIsExpanded()}
+        >
           {row.getIsExpanded() ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
       ),
     },
     {
+      id: "sno",
+      header: "S.No",
+      enableHiding: false,
+      meta: { className: "px-2 text-center", width: W_SNO, pin: { side: "left", offset: W_EXPAND } },
+      cell: ({ row }) => <span className="text-xs font-semibold tabular-nums text-gray-500">{sno(row.index)}</span>,
+    },
+    {
       accessorKey: "requestNo",
       header: () => <SortHeader label="Request ID" sortKey="requestNo" defaultDir="desc" />,
-      meta: { label: "Request ID" },
+      meta: { label: "Request ID", pin: { side: "left", offset: W_EXPAND + W_SNO, edge: true } },
       enableHiding: false,
       cell: ({ row }) => (
-        <Link href={`/requests/${row.original.id}`} className="whitespace-nowrap font-semibold text-brand hover:underline">
+        <Link href={`/requests/${row.original.id}`} className="whitespace-nowrap font-semibold text-brand hover:underline" title="Open the request page">
           {row.original.requestNo}
         </Link>
       ),
     },
-    { accessorKey: "requestDate", header: () => <SortHeader label="Request Date" sortKey="requestDate" defaultDir="desc" />, meta: { label: "Request Date" }, cell: ({ row }) => <span className="whitespace-nowrap">{formatDay(row.original.requestDate)}</span> },
-    { accessorKey: "customerName", header: () => <SortHeader label="Customer" sortKey="customerName" />, meta: { label: "Customer" }, cell: ({ row }) => <span className="font-medium">{row.original.customerName}</span> },
-    { accessorKey: "salesperson", header: () => <SortHeader label="Salesperson" sortKey="salesperson" />, meta: { label: "Salesperson" } },
+    {
+      accessorKey: "requestDate",
+      header: () => <SortHeader label="Request Date" sortKey="requestDate" defaultDir="desc" />,
+      meta: { label: "Request Date" },
+      cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatDay(row.original.requestDate)}</span>,
+    },
+    {
+      accessorKey: "customerName",
+      header: () => <SortHeader label="Customer" sortKey="customerName" />,
+      meta: { label: "Customer", className: "min-w-[10rem] max-w-[15rem]" },
+      cell: ({ row }) => <span className="font-medium text-gray-900">{row.original.customerName}</span>,
+    },
+    {
+      accessorKey: "salesperson",
+      header: () => <SortHeader label="Salesperson" sortKey="salesperson" />,
+      meta: { label: "Salesperson" },
+      cell: ({ row }) => <span className="whitespace-nowrap">{row.original.salesperson}</span>,
+    },
     {
       id: "colours",
-      header: "Colours",
+      header: "Colour Entries",
+      meta: { className: "min-w-[11rem]" },
       cell: ({ row }) => {
         const items = row.original.items;
         const names = Array.from(new Set(items.map((i) => i.colourName)));
         return (
-          <div className="max-w-[16rem]">
-            <div className="text-xs font-medium text-gray-700">
-              {names.length} colour(s) · {items.length} line(s)
-            </div>
-            <div className="truncate text-xs text-gray-500" title={names.join(", ")}>
-              {names.slice(0, 4).join(", ")}
-              {names.length > 4 ? "…" : ""}
-            </div>
-          </div>
+          <button type="button" className="block max-w-[13rem] text-left" onClick={row.getToggleExpandedHandler()} title={`${names.join(", ")}\n\nClick to ${row.getIsExpanded() ? "hide" : "show"} the colour lines`}>
+            <span className="block text-xs font-semibold text-gray-700">
+              {plural(names.length, "colour")} · {plural(items.length, "line")}
+            </span>
+            <span className="block truncate text-xs text-gray-500">{names.join(", ")}</span>
+          </button>
         );
       },
     },
     {
       id: "qty",
-      header: "Qty (req / issued)",
-      meta: { className: "num" },
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap">
-          {row.original.summary.requested.toLocaleString("en-IN")} <span className="text-gray-400">/ {row.original.summary.issued.toLocaleString("en-IN")}</span>
+      header: () => (
+        <span title="Pieces requested / pieces issued from stock">
+          Qty <span className="font-normal normal-case text-gray-400">req / issued</span>
         </span>
       ),
+      meta: { label: "Qty (req / issued)", className: "num" },
+      cell: ({ row }) => {
+        const s = row.original.summary;
+        return (
+          <span className="whitespace-nowrap tabular-nums">
+            <b className="font-semibold text-gray-900">{s.requested.toLocaleString("en-IN")}</b>
+            <span className="text-gray-300"> / </span>
+            <span className={s.issued > 0 && s.issued >= s.requested ? "font-medium text-emerald-700" : "text-gray-500"}>{s.issued.toLocaleString("en-IN")}</span>
+          </span>
+        );
+      },
     },
     {
       id: "availability",
@@ -96,9 +190,9 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
       cell: ({ row }) => {
         const s = row.original.summary;
         return (
-          <div className="space-y-0.5">
+          <div className="space-y-0.5 whitespace-nowrap">
             <AvailabilityBadge state={s.state} />
-            {s.shortage > 0 && <div className="text-xs text-red-600">Short {s.shortage.toLocaleString("en-IN")} pcs</div>}
+            {s.shortage > 0 && <div className="text-xs font-medium text-red-600">Short {s.shortage.toLocaleString("en-IN")} pcs</div>}
           </div>
         );
       },
@@ -112,8 +206,13 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
         const notIssued = r.status === "DISPATCHED" && r.summary.outstanding > 0;
         return (
           <div className="space-y-0.5">
-            <button type="button" className="group inline-flex items-center gap-1" onClick={() => setEditing({ kind: "status", row: r, value: r.status, other: r.statusOther ?? "" })}>
-              <StatusBadge status={r.status} other={r.statusOther} />
+            <button
+              type="button"
+              className="group inline-flex items-center gap-1 whitespace-nowrap rounded px-0.5 hover:bg-gray-100"
+              title="Change Live Status"
+              onClick={() => setEditing({ kind: "status", row: r, value: r.status, other: r.statusOther ?? "" })}
+            >
+              {r.status ? <StatusBadge status={r.status} other={r.statusOther} className="max-w-[9.5rem]" /> : <span className="text-xs text-gray-400 group-hover:text-gray-600">Set status</span>}
               <Pencil className="h-3 w-3 text-gray-300 group-hover:text-gray-600" />
             </button>
             {notIssued && (
@@ -130,10 +229,17 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
       header: "Mode of Transport",
       cell: ({ row }) => {
         const r = row.original;
+        const text = transportSummary(r);
+        const empty = !r.transportMode;
         return (
-          <button type="button" className="group inline-flex max-w-[12rem] items-center gap-1 text-left text-sm" onClick={() => setEditing({ kind: "transport", row: r, value: { transportMode: r.transportMode, trackingNumber: r.trackingNumber, handPersonName: r.handPersonName, transportOther: r.transportOther } })}>
+          <button
+            type="button"
+            className="group inline-flex max-w-[10rem] items-center gap-1 rounded px-0.5 text-left text-sm hover:bg-gray-100"
+            title={empty ? "Set Mode of Transport" : `${text} — click to change`}
+            onClick={() => setEditing({ kind: "transport", row: r, value: { transportMode: r.transportMode, trackingNumber: r.trackingNumber, handPersonName: r.handPersonName, transportOther: r.transportOther } })}
+          >
             <Truck className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-            <span className="truncate">{transportSummary(r)}</span>
+            <span className={empty ? "text-xs text-gray-400 group-hover:text-gray-600" : "truncate"}>{empty ? "Set transport" : text}</span>
             <Pencil className="h-3 w-3 shrink-0 text-gray-300 group-hover:text-gray-600" />
           </button>
         );
@@ -143,9 +249,14 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
       accessorKey: "remarks",
       header: "Remarks",
       cell: ({ row }) => (
-        <button type="button" className="group flex max-w-[14rem] items-start gap-1 text-left text-xs text-gray-600" onClick={() => setEditing({ kind: "remarks", row: row.original, value: row.original.remarks ?? "" })}>
+        <button
+          type="button"
+          className="group flex max-w-[14rem] items-start gap-1 rounded px-0.5 text-left text-xs text-gray-600 hover:bg-gray-100"
+          title={row.original.remarks ? `${row.original.remarks}\n\nClick to edit` : "Add remarks"}
+          onClick={() => setEditing({ kind: "remarks", row: row.original, value: row.original.remarks ?? "" })}
+        >
           <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-300 group-hover:text-gray-600" />
-          <span className="line-clamp-2">{row.original.remarks || <span className="text-gray-300">Add remarks</span>}</span>
+          <span className="line-clamp-2">{row.original.remarks || <span className="text-gray-400 group-hover:text-gray-600">Add remarks</span>}</span>
         </button>
       ),
     },
@@ -154,7 +265,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
       header: "Source",
       cell: ({ row }) =>
         row.original.source === "UPLOAD" ? (
-          <Link href={row.original.upload ? `/uploads/history/${row.original.upload.id}` : "#"} title={row.original.upload?.fileName}>
+          <Link href={row.original.upload ? `/uploads/history/${row.original.upload.id}` : "#"} title={row.original.upload ? `Uploaded file: ${row.original.upload.fileName}` : undefined}>
             <Badge tone="gray">
               <FileSpreadsheet className="h-3 w-3" /> Excel
             </Badge>
@@ -163,13 +274,48 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
           <Badge tone="gray">Form</Badge>
         ),
     },
-    { accessorKey: "createdAt", header: () => <SortHeader label="Received" sortKey="createdAt" defaultDir="desc" />, meta: { label: "Received" }, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-gray-500">{formatDateTime(row.original.createdAt)}</span> },
+    {
+      accessorKey: "createdAt",
+      header: () => <SortHeader label="Received" sortKey="createdAt" defaultDir="desc" />,
+      meta: { label: "Received" },
+      cell: ({ row }) => {
+        const [day, time] = formatDateTime(row.original.createdAt).split(", ");
+        return (
+          <span className="block whitespace-nowrap text-xs tabular-nums leading-snug">
+            <span className="block text-gray-700">{day}</span>
+            <span className="block text-gray-400">{time}</span>
+          </span>
+        );
+      },
+    },
+    {
+      id: "actions",
+      header: () => <span className="block text-center">Actions</span>,
+      enableHiding: false,
+      meta: { className: "px-2", pin: { side: "right", offset: 0, edge: true } },
+      cell: ({ row }) => (
+        <div className="flex items-center justify-center gap-1.5">
+          <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row.original)} title={`Edit ${row.original.requestNo}`}>
+            <Pencil className="h-3.5 w-3.5" /> Edit
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm border border-red-200 bg-white text-red-600 hover:border-red-300 hover:bg-red-50"
+            onClick={() => setDeleteRow(row.original)}
+            title={`Delete ${row.original.requestNo}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Delete
+          </button>
+        </div>
+      ),
+    },
   ];
 
   const saveEditing = async () => {
     if (!editing) return;
     let ok = false;
     if (editing.kind === "status") {
+      if (!editing.value) return toast.error("Pick a status");
       if (editing.value === "OTHER" && !editing.other.trim()) return toast.error("Describe the status");
       ok = await patch(editing.row.id, { status: editing.value, statusOther: editing.value === "OTHER" ? editing.other : null });
     } else if (editing.kind === "transport") {
@@ -183,15 +329,20 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
     <>
       <DataTable
         storageKey="requests"
+        grid
+        stickyHeader
         columns={columns}
         data={rows}
         getRowId={(r) => r.id}
         renderSubRow={(row) => (
           <div className="space-y-2">
-            <ItemsAvailabilityTable items={row.original.items} />
-            <div className="flex justify-end">
+            <ItemsAvailabilityTable items={row.original.items} numberPrefix={String(sno(row.index))} />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row.original)}>
+                <Pencil className="h-3.5 w-3.5" /> Edit request
+              </button>
               <Link href={`/requests/${row.original.id}`} className="btn-secondary btn-sm">
-                Open request · edit lines · dispatch
+                <ExternalLink className="h-3.5 w-3.5" /> Open request · record dispatch
               </Link>
             </div>
           </div>
@@ -199,7 +350,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
         toolbar={
           <>
             <SearchBox placeholder="Request ID, customer, salesperson, colour, tracking…" className="sm:w-80" />
-            <FilterSelect paramKey="status" placeholder="All statuses" options={REQUEST_STATUSES.map((s) => ({ value: s, label: REQUEST_STATUS_LABEL[s] }))} />
+            <FilterSelect paramKey="status" placeholder="All statuses" options={[{ value: STATUS_NOT_SET, label: "Not set" }, ...REQUEST_STATUSES.map((s) => ({ value: s, label: REQUEST_STATUS_LABEL[s] }))]} />
             <FilterSelect
               paramKey="availability"
               placeholder="Any availability"
@@ -226,6 +377,9 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
           </div>
         }
       />
+
+      {editRow && <EditRequestDialog key={editRow.id} request={toEditable(editRow)} options={options} onClose={() => setEditRow(null)} onDelete={() => { setDeleteRow(editRow); setEditRow(null); }} />}
+      {deleteRow && <DeleteRequestDialog key={deleteRow.id} request={toDeletable(deleteRow)} onClose={() => setDeleteRow(null)} />}
 
       <Modal
         open={!!editing}

@@ -6,10 +6,11 @@
 // change or request edit.
 
 import { createHash } from "node:crypto";
-import type { Prisma, RequestSource, RequestStatus, TransportMode } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { RequestSource, RequestStatus, SampleRequest, TransportMode } from "@prisma/client";
 import { lineAvailability, summariseAvailability, type LineAvailability } from "@/lib/domain/availability";
 import { colourLabel } from "@/lib/domain/colours";
-import { isoToDbDate, dbDateToIso } from "@/lib/domain/dates";
+import { isoToDbDate, dbDateToIso, todayIso } from "@/lib/domain/dates";
 import { cleanText } from "@/lib/domain/normalize";
 import { requestFingerprint } from "@/lib/domain/request-rows";
 import type { SpecNormalised } from "@/lib/domain/normalize";
@@ -170,7 +171,8 @@ export const comboOf = (i: { colourId: string; sizeId: string; thicknessId: stri
 
 export type RequestListParams = {
   q?: string;
-  status?: RequestStatus;
+  /** "NONE" = Live Status not set yet. */
+  status?: RequestStatus | "NONE";
   source?: RequestSource;
   transport?: TransportMode;
   salesperson?: string;
@@ -279,7 +281,7 @@ export async function listRequests(params: RequestListParams) {
       ],
     });
   }
-  if (params.status) and.push({ status: params.status });
+  if (params.status) and.push({ status: params.status === "NONE" ? null : params.status });
   if (params.source) and.push({ source: params.source });
   if (params.transport) and.push({ transportMode: params.transport });
   if (params.salesperson) and.push({ salesperson: { equals: params.salesperson, mode: "insensitive" } });
@@ -298,7 +300,7 @@ export async function listRequests(params: RequestListParams) {
           : params.sort === "requestNo"
             ? [{ requestNo: dir }]
             : params.sort === "status"
-              ? [{ status: dir }, { createdAt: "desc" }]
+              ? [{ status: { sort: dir, nulls: dir === "asc" ? "first" : "last" } }, { createdAt: "desc" }]
               : [{ createdAt: dir }, { requestNo: dir }]; // latest uploads first by default
 
   // Availability filters depend on live stock, so those load all matches and filter in memory.
@@ -397,7 +399,8 @@ export type RequestUpdate = {
   requestDate: string;
   customerName: string;
   salesperson: string;
-  status: RequestStatus;
+  /** null = not set yet. */
+  status: RequestStatus | null;
   statusOther: string | null;
   transportMode: TransportMode | null;
   trackingNumber: string | null;
@@ -416,32 +419,182 @@ export function normaliseTransport(u: Pick<RequestUpdate, "transportMode" | "tra
   };
 }
 
+/** Checks and writes the request-level fields inside the caller's transaction; true when something changed (and was audited). */
+async function applyRequestFields(tx: Tx, before: SampleRequest, u: RequestUpdate): Promise<boolean> {
+  if (u.status === "OTHER" && !cleanText(u.statusOther)) throw new BusinessError("Describe the status", { statusOther: "Required when status is Other" });
+  if (u.transportMode === "OTHER" && !cleanText(u.transportOther)) {
+    throw new BusinessError("Describe the transport method", { transportOther: "Required when transport is Other" });
+  }
+  const data = {
+    requestDate: isoToDbDate(u.requestDate),
+    customerName: cleanText(u.customerName),
+    salesperson: cleanText(u.salesperson),
+    status: u.status,
+    statusOther: u.status === "OTHER" ? cleanText(u.statusOther) : null,
+    ...normaliseTransport(u),
+    remarks: cleanText(u.remarks) || null,
+  };
+  const changes = diff(
+    { ...before, requestDate: dbDateToIso(before.requestDate) } as Record<string, unknown>,
+    { ...data, requestDate: u.requestDate },
+  );
+  if (Object.keys(changes).length === 0) return false;
+  await tx.sampleRequest.update({ where: { id: before.id }, data });
+  await audit(tx, "SampleRequest", before.id, "update", changes as Prisma.InputJsonValue);
+  return true;
+}
+
 export async function updateRequest(id: string, u: RequestUpdate) {
   return prisma.$transaction(async (tx) => {
     const before = await tx.sampleRequest.findUnique({ where: { id } });
     if (!before) throw new BusinessError("Request not found");
-    if (u.status === "OTHER" && !cleanText(u.statusOther)) throw new BusinessError("Describe the status", { statusOther: "Required when status is Other" });
-    if (u.transportMode === "OTHER" && !cleanText(u.transportOther)) {
-      throw new BusinessError("Describe the transport method", { transportOther: "Required when transport is Other" });
-    }
-    const data = {
-      requestDate: isoToDbDate(u.requestDate),
-      customerName: cleanText(u.customerName),
-      salesperson: cleanText(u.salesperson),
-      status: u.status,
-      statusOther: u.status === "OTHER" ? cleanText(u.statusOther) : null,
-      ...normaliseTransport(u),
-      remarks: cleanText(u.remarks) || null,
-    };
-    const changes = diff(
-      { ...before, requestDate: dbDateToIso(before.requestDate) } as Record<string, unknown>,
-      { ...data, requestDate: u.requestDate },
-    );
-    if (Object.keys(changes).length === 0) return { changed: false };
-    await tx.sampleRequest.update({ where: { id }, data });
-    await audit(tx, "SampleRequest", id, "update", changes as Prisma.InputJsonValue);
-    return { changed: true };
+    return { changed: await applyRequestFields(tx, before, u) };
   });
+}
+
+export type RequestEditLine = {
+  /** null for a line added in the dialog. */
+  id: string | null;
+  colourId: string;
+  size: string;
+  thickness: string;
+  finish: string;
+  quantity: number;
+  remarks: string | null;
+};
+
+export type RequestEdit = RequestUpdate & {
+  /** Every colour line, in the order they should be numbered (1, 2, 3 …). Lines left out are removed. */
+  lines: RequestEditLine[];
+  /** The line ids the dialog was opened with: if lines were added or removed elsewhere since, nothing is saved. */
+  knownLineIds: string[];
+};
+
+/**
+ * Saves the whole request from the Edit dialog in ONE transaction: request
+ * fields plus colour lines changed, added and removed. Every check runs before
+ * anything is written, so a rejected save changes nothing.
+ *
+ * Stock is never touched here (it only moves when a dispatch is recorded), so
+ * availability simply follows the new lines. Lines with issued pieces are tied
+ * to stock movements: their colour and specification stay as they are, their
+ * quantity can't drop below what was issued, and they can't be removed.
+ */
+export async function editRequest(id: string, e: RequestEdit) {
+  return prisma.$transaction(
+    async (tx) => {
+      // Lock the request's lines first: a dispatch recorded at the same moment waits for this save, and we read settled issued quantities.
+      await tx.$queryRaw`SELECT id FROM request_items WHERE request_id = ${id} FOR UPDATE`;
+      const before = await tx.sampleRequest.findUnique({ where: { id }, include: { items: { include: itemInclude, orderBy: { lineNo: "asc" } } } });
+      if (!before) throw new BusinessError("Request not found");
+      const known = new Set(e.knownLineIds);
+      if (before.items.length !== known.size || before.items.some((i) => !known.has(i.id))) {
+        throw new BusinessError("This request's colour lines were changed elsewhere since you opened it. Close the dialog and open it again to see the latest.");
+      }
+      if (e.lines.length === 0) {
+        throw new BusinessError("A request needs at least one colour line. To remove it completely, delete the request.", { lines: "Add at least one colour line" });
+      }
+
+      const byId = new Map(before.items.map((i) => [i.id, i]));
+      const keptIds = new Set<string>();
+      for (const l of e.lines) {
+        if (!l.id) continue;
+        if (!byId.has(l.id)) throw new BusinessError("A colour line doesn't belong to this request. Close the dialog and open it again.");
+        if (keptIds.has(l.id)) throw new BusinessError("A colour line appears twice.");
+        keptIds.add(l.id);
+      }
+      const colourIds = Array.from(new Set(e.lines.map((l) => l.colourId)));
+      const colours = await tx.colour.findMany({ where: { id: { in: colourIds } }, select: { id: true, name: true } });
+      if (colours.length !== colourIds.length) throw new BusinessError("One of the selected colours no longer exists. Refresh and pick again.");
+      const colourName = new Map(colours.map((c) => [c.id, c.name]));
+
+      // ── Check every line before writing anything ──
+      const planned: { n: number; line: RequestEditLine; combo: Combo; spec: { size: string; thickness: string; finish: string }; existing: (typeof before.items)[number] | null; specChanged: boolean }[] = [];
+      const seen = new Map<string, number>();
+      for (const [idx, l] of e.lines.entries()) {
+        const n = idx + 1;
+        const size = await resolveSpecText(tx, "SIZE", l.size, `lines.${idx}.size`);
+        const thickness = await resolveSpecText(tx, "THICKNESS", l.thickness, `lines.${idx}.thickness`);
+        const finish = await resolveSpecText(tx, "FINISH", l.finish, `lines.${idx}.finish`);
+        const combo = { colourId: l.colourId, sizeId: size.id, thicknessId: thickness.id, finishId: finish.id };
+        const key = comboOf(combo);
+        const twin = seen.get(key);
+        if (twin) {
+          throw new BusinessError(`Lines ${twin} and ${n} have the same colour, size, thickness and finish. Combine them into one line.`, {
+            [`lines.${idx}.colourId`]: `Same as line ${twin}`,
+          });
+        }
+        seen.set(key, n);
+        if (!Number.isInteger(l.quantity) || l.quantity <= 0) {
+          throw new BusinessError(`Line ${n}: quantity must be a whole number above zero.`, { [`lines.${idx}.quantity`]: "Invalid" });
+        }
+        const existing = l.id ? byId.get(l.id)! : null;
+        const specChanged = !!existing && comboOf(existing) !== key;
+        if (existing && existing.issuedQty > 0) {
+          if (specChanged) {
+            throw new BusinessError(`Line ${n}: colour and specification can't change after pieces were issued against it.`, { [`lines.${idx}.colourId`]: "Locked: pieces issued" });
+          }
+          if (l.quantity < existing.issuedQty) {
+            throw new BusinessError(`Line ${n}: quantity can't be less than the ${existing.issuedQty} already issued.`, { [`lines.${idx}.quantity`]: `Min ${existing.issuedQty}` });
+          }
+        }
+        planned.push({ n, line: l, combo, spec: { size: size.spec.value, thickness: thickness.spec.value, finish: finish.spec.value }, existing, specChanged });
+      }
+      const removed = before.items.filter((i) => !keptIds.has(i.id));
+      const issuedRemoved = removed.find((i) => i.issuedQty > 0);
+      if (issuedRemoved) {
+        throw new BusinessError(`Line ${issuedRemoved.lineNo} (${issuedRemoved.colour.name}) has issued pieces, so it can't be removed.`);
+      }
+
+      // ── Write ──
+      const fieldsChanged = await applyRequestFields(tx, before, e);
+      const remarksOf = (l: RequestEditLine) => cleanText(l.remarks) || null;
+      const linesTouched =
+        removed.length > 0 ||
+        planned.some(
+          (p) => !p.existing || p.specChanged || p.existing.lineNo !== p.n || p.existing.quantity !== p.line.quantity || (p.existing.remarks ?? null) !== remarksOf(p.line),
+        );
+      if (!linesTouched) return { changed: fieldsChanged };
+
+      // Lines that go, and lines whose colour / spec changes (re-created below with a fresh snapshot). None has issued pieces.
+      const dropIds = [...removed.map((i) => i.id), ...planned.filter((p) => p.specChanged).map((p) => p.existing!.id)];
+      if (dropIds.length) await tx.requestItem.deleteMany({ where: { id: { in: dropIds } } });
+      // Free the line numbers, then number the lines 1, 2, 3 … in the dialog's order (numbers are unique per request).
+      await tx.$executeRaw`UPDATE request_items SET line_no = -line_no WHERE request_id = ${id}`;
+      const fresh = planned.filter((p) => !p.existing || p.specChanged).map((p) => p.combo);
+      const snapshot = fresh.length ? await entrySnapshots(tx, fresh) : null;
+      let added = 0;
+      for (const p of planned) {
+        const remarks = remarksOf(p.line);
+        const ex = p.existing;
+        if (ex && !p.specChanged) {
+          await tx.requestItem.update({ where: { id: ex.id }, data: { lineNo: p.n, quantity: p.line.quantity, remarks } });
+          if (ex.quantity !== p.line.quantity || (ex.remarks ?? null) !== remarks) {
+            await audit(tx, "SampleRequest", id, "edit-line", {
+              line: p.n,
+              before: { colour: ex.colour.name, size: ex.size.value, thickness: ex.thickness.value, finish: ex.finish.value, quantity: ex.quantity },
+              after: { colour: ex.colour.name, size: ex.size.value, thickness: ex.thickness.value, finish: ex.finish.value, quantity: p.line.quantity },
+            });
+          }
+          continue;
+        }
+        await tx.requestItem.create({
+          data: { requestId: id, lineNo: p.n, ...p.combo, quantity: p.line.quantity, remarks, sourceRow: ex?.sourceRow ?? null, ...snapshot!(p.combo) },
+        });
+        if (ex) {
+          await audit(tx, "SampleRequest", id, "edit-line", {
+            line: p.n,
+            before: { colour: ex.colour.name, size: ex.size.value, thickness: ex.thickness.value, finish: ex.finish.value, quantity: ex.quantity },
+            after: { colour: colourName.get(p.combo.colourId) ?? "", ...p.spec, quantity: p.line.quantity },
+          });
+        } else added++;
+      }
+      for (const i of removed) await audit(tx, "SampleRequest", id, "remove-line", { line: i.lineNo, colour: i.colour.name, quantity: i.quantity });
+      if (added) await audit(tx, "SampleRequest", id, "add-lines", { count: added });
+      return { changed: true };
+    },
+    { timeout: 60_000 },
+  );
 }
 
 /** Quick inline update from the management table (status / transport / remarks). */
@@ -452,7 +605,7 @@ export async function patchRequest(id: string, patch: Partial<RequestUpdate>) {
     requestDate: patch.requestDate ?? dbDateToIso(before.requestDate),
     customerName: patch.customerName ?? before.customerName,
     salesperson: patch.salesperson ?? before.salesperson,
-    status: patch.status ?? before.status,
+    status: patch.status !== undefined ? patch.status : before.status,
     statusOther: patch.statusOther !== undefined ? patch.statusOther : before.statusOther,
     transportMode: patch.transportMode !== undefined ? patch.transportMode : before.transportMode,
     trackingNumber: patch.trackingNumber !== undefined ? patch.trackingNumber : before.trackingNumber,
@@ -536,19 +689,98 @@ export async function deleteRequestItem(itemId: string) {
     if (item.issuedQty > 0) throw new BusinessError("This line has issued pieces and can't be removed.");
     if (item.request._count.items <= 1) throw new BusinessError("A request must keep at least one line. Delete the request instead.");
     await tx.requestItem.delete({ where: { id: itemId } });
+    await renumberLines(tx, item.requestId);
     await audit(tx, "SampleRequest", item.requestId, "remove-line", { line: item.lineNo, colour: item.colour.name, quantity: item.quantity });
     return item.requestId;
   });
 }
 
-export async function deleteRequest(id: string) {
-  return prisma.$transaction(async (tx) => {
-    const r = await tx.sampleRequest.findUnique({ where: { id }, include: { _count: { select: { dispatches: true } } } });
-    if (!r) throw new BusinessError("Request not found");
-    if (r._count.dispatches > 0) throw new BusinessError("Samples were already issued for this request, so it can't be deleted. Change its status instead.");
-    await tx.sampleRequest.delete({ where: { id } });
-    await audit(tx, "SampleRequest", id, "delete", { requestNo: r.requestNo, customer: r.customerName });
-  });
+/** Numbers a request's lines 1, 2, 3 … in their current order, closing the gap a removed line leaves. */
+async function renumberLines(tx: Tx, requestId: string) {
+  // Two steps, so no two lines hold the same number part-way (line numbers are unique per request).
+  await tx.$executeRaw`UPDATE request_items SET line_no = -line_no WHERE request_id = ${requestId}`;
+  await tx.$executeRaw`
+    UPDATE request_items AS i SET line_no = n.rn
+    FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY line_no DESC) AS rn FROM request_items WHERE request_id = ${requestId}) AS n
+    WHERE i.id = n.id`;
+}
+
+/** What happens to stock already issued for a request that is deleted. */
+export type DeleteStock = "KEEP" | "RETURN";
+
+/**
+ * Deletes a request with all its colour lines.
+ *
+ * When samples were already issued (dispatches recorded), the caller must say
+ * what happens to that stock — the In-charge knows whether the samples left:
+ * - KEEP: the samples were sent, so stock stays deducted;
+ * - RETURN: the dispatch was a mistake, so each issued piece goes back into
+ *   stock as an "adjustment in" entry in the ledger.
+ * The dispatches go with the request. The stock ledger keeps every row (it is
+ * the stock history and its balances chain together); rows that pointed at the
+ * deleted request or dispatches are unlinked and their text notes the deletion.
+ */
+export async function deleteRequest(id: string, stock?: DeleteStock) {
+  return prisma.$transaction(
+    async (tx) => {
+      // A dispatch being recorded at the same moment waits for this, then fails cleanly because the request is gone.
+      await tx.$queryRaw`SELECT id FROM sample_requests WHERE id = ${id} FOR UPDATE`;
+      const r = await tx.sampleRequest.findUnique({
+        where: { id },
+        include: {
+          _count: { select: { items: true } },
+          dispatches: { include: { lines: { include: { requestItem: { include: itemInclude } } } }, orderBy: { createdAt: "asc" } },
+        },
+      });
+      if (!r) throw new BusinessError("Request not found");
+      const issued = r.dispatches.flatMap((d) => d.lines.map((l) => ({ ...l, dispatchNo: d.dispatchNo })));
+      const pieces = issued.reduce((s, l) => s + l.quantity, 0);
+      const dispatchIds = r.dispatches.map((d) => d.id);
+      if (dispatchIds.length > 0 && stock !== "KEEP" && stock !== "RETURN") {
+        throw new BusinessError(
+          `${pieces} pcs were already issued from stock for ${r.requestNo}. Choose whether stock stays as it is or the pieces go back into stock.`,
+        );
+      }
+
+      if (dispatchIds.length > 0 && stock === "RETURN") {
+        const today = isoToDbDate(todayIso());
+        for (const l of issued) {
+          const i = l.requestItem;
+          await moveStock(tx, {
+            stockItemId: l.stockItemId,
+            type: "ADJUSTMENT_IN",
+            quantity: l.quantity,
+            txnDate: today,
+            remarks: `Returned to stock: ${l.dispatchNo} for ${r.requestNo} (${r.customerName}) was recorded by mistake`,
+            label: `${i.colour.name} ${i.size.value} ${i.thickness.value} ${i.finish.value}`,
+          });
+        }
+      }
+
+      // Unlink the ledger rows from what is being deleted; their text keeps the story.
+      const note = `request ${r.requestNo} deleted`;
+      await tx.$executeRaw`
+        UPDATE stock_transactions
+        SET request_id = NULL, dispatch_id = NULL, remarks = CONCAT_WS(' · ', NULLIF(remarks, ''), ${note})
+        WHERE request_id = ${id} ${dispatchIds.length ? Prisma.sql`OR dispatch_id IN (${Prisma.join(dispatchIds)})` : Prisma.empty}`;
+      if (dispatchIds.length) {
+        await tx.dispatchLine.deleteMany({ where: { dispatchId: { in: dispatchIds } } });
+        await tx.dispatch.deleteMany({ where: { id: { in: dispatchIds } } });
+      }
+      await tx.sampleRequest.delete({ where: { id } }); // colour lines go with it (cascade)
+      await audit(tx, "SampleRequest", id, "delete", {
+        requestNo: r.requestNo,
+        customer: r.customerName,
+        salesperson: r.salesperson,
+        lines: r._count.items,
+        ...(dispatchIds.length
+          ? { dispatches: r.dispatches.map((d) => d.dispatchNo).join(", "), pieces, stock: stock === "RETURN" ? "returned to stock" : "kept as issued" }
+          : {}),
+      });
+      return { requestNo: r.requestNo, pieces: dispatchIds.length ? pieces : 0, stock: dispatchIds.length ? (stock as DeleteStock) : null };
+    },
+    { timeout: 60_000 },
+  );
 }
 
 // ─────────────────────────────── Dispatch ───────────────────────────────

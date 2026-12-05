@@ -21,7 +21,7 @@ export type StockLine = {
   thickness: SpecValue;
   finish: SpecValue;
   quantity: number;
-  /** Un-issued pieces of this combination on other open (Pending / Other) requests. */
+  /** Un-issued pieces of this combination on other open (status not set / Pending / Other) requests. */
   openDemand: number;
 };
 

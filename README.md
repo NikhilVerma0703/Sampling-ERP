@@ -92,9 +92,9 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 | Request Intake | **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
 |  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
 |  | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
-| Request Management | **All Requests** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
+| Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or the Request Form (**New request** and **Upload Excel** buttons on the page). Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search, filters (including "Not set" status), sorting, paging, column choice and Excel export. |
 |  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
-|  | Request detail (opened from a request) | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
+|  | Request detail (opened from a request) | **Edit request** opens the same full Edit dialog as the table; lines can also be edited one at a time. Edit status (Not set / Pending / Completed / Dispatched / Other; new requests start Not set, which counts as open like Pending), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
 | Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters and Excel export (with the same S.No). |
 |  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. Each line starts with **Series Name**: choosing a series narrows the colour list, and choosing a colour fills in its series. The stock template has a Series Name column first; a colour that isn't in the series given is flagged in the preview. |
 |  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
@@ -147,6 +147,19 @@ Shown on the upload preview (straight after the file is read) and on every reque
 - Every status change, edit and dispatch is in the audit log with its timestamp, and is shown on the request page oldest first.
 - Lines entered before the snapshot columns existed were back-filled with their colour labels; their stock at entry is unknown and shown as blank.
 
+### Editing and deleting requests
+
+- **Edit saves everything at once or nothing.** The Edit dialog sends the request fields and every colour line together; the server checks them all, then writes them in one transaction. Cancel (or closing with unsaved changes, after a "discard?" prompt) writes nothing.
+- **An edit never moves stock.** Stock moves only when a dispatch is recorded; availability simply follows the edited lines.
+- **Lines with issued pieces are protected.** Their colour and specification can't change, their quantity can't go below what was issued, and they can't be removed. Two lines can't share the same colour, size, thickness and finish.
+- Lines are numbered 1, 2, 3 … in order; removing a line closes the gap. A line whose colour or specification changes gets a fresh snapshot (it is a new requirement).
+- If lines were added or removed elsewhere after the dialog was opened, the save is refused with a request to reopen, so nobody's change is silently overwritten.
+- **Delete** removes the request with all its colour lines, after a confirmation. If nothing was issued, stock isn't affected. If samples were already issued, the confirmation asks what happens to that stock, and Delete stays disabled until one is chosen:
+  - *The samples were sent: keep stock as it is.* Stock stays deducted.
+  - *The dispatch was a mistake: put the pieces back.* Each issued piece goes back to its stock line as an *Adjustment (+)* entry in the stock ledger.
+  The dispatches go with the request. The stock ledger keeps every row, so balances still add up; rows that pointed at the deleted request are unlinked and their remarks end with "request SR-… deleted", so they can still be found by request number.
+- Every edit and deletion is in the audit log (a deletion records the request number, customer, lines, dispatches and the stock choice).
+
 ### Sampling MIS & Reports
 
 Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and the four reports (`/mis/reports/<name>`). Switching tabs keeps the filters. Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
@@ -162,7 +175,7 @@ Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and 
 |---|---|
 | Total Sample Items Requested | Pieces on every request line in scope |
 | Total Sample Items Issued | Pieces dispatched against those lines |
-| Total Sample Items Pending | Pieces still to issue on **Pending / Other** requests. Pieces left unissued on a request marked Completed or Dispatched are shown separately as "closed without issue", not as pending |
+| Total Sample Items Pending | Pieces still to issue on open requests: Live Status **not set, Pending or Other**. Pieces left unissued on a request marked Completed or Dispatched are shown separately as "closed without issue", not as pending |
 | Total Available Sample Stock | Pieces on hand **now**. Only the Series and Colour filters apply, because stock has no date, customer or salesperson |
 | Request Fulfilment Rate | Issued ÷ Requested pieces |
 
@@ -173,7 +186,7 @@ So Requested = Issued + Pending + Closed without issue, always.
 - A request is counted once however many lines it has (`COUNT(DISTINCT)`); pieces are summed line by line. With a colour or series filter, only the matching lines' pieces count.
 - Totals of percentage columns are recomputed from the summed pieces, never averaged.
 
-**Charts** (each has a Chart / Table switch, legend and tooltips): request trend by day / week / month (switch between pieces requested vs issued and the number of requests; empty periods shown as zero); top 10 most requested colours by pieces; salesperson performance (pieces requested vs issued, or request counts); request status distribution (Pending / Completed / Dispatched, plus Other if any).
+**Charts** (each has a Chart / Table switch, legend and tooltips): request trend by day / week / month (switch between pieces requested vs issued and the number of requests; empty periods shown as zero); top 10 most requested colours by pieces; salesperson performance (pieces requested vs issued, or request counts); request status distribution (Pending / Completed / Dispatched, plus Other and Not set if any).
 
 **Reports** (search, click-to-sort columns, paging, totals row):
 

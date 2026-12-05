@@ -5,21 +5,23 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileText, PackageCheck, Pencil, Plus, Trash2 } from "lucide-react";
-import { addItemsAction, deleteItemAction, deleteRequestAction, updateItemAction, updateRequestAction } from "@/app/actions/requests";
+import { addItemsAction, deleteItemAction, updateItemAction } from "@/app/actions/requests";
 import { ColourPicker } from "@/components/colours/ColourPicker";
 import type { PickerColour } from "@/components/colours/colour-search";
 import { AvailabilityBadge, Badge, Card, Field, StatusBadge } from "@/components/ui/basics";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { AVAILABILITY_LABEL } from "@/lib/domain/availability";
-import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, type RequestStatusName } from "@/lib/domain/constants";
+import { REQUEST_STATUS_LABEL, type RequestStatusName } from "@/lib/domain/constants";
 import { formatDateTime, formatDay } from "@/lib/domain/dates";
 import type { StockLine } from "@/lib/domain/stock-options";
 import type { RequestItemView } from "@/lib/server/requests";
+import { DeleteRequestDialog } from "./DeleteRequestDialog";
 import { DispatchDialog } from "./DispatchDialog";
+import { EditRequestDialog } from "./EditRequestDialog";
 import { ItemsAvailabilityTable } from "./ItemsAvailabilityTable";
 import type { SpecLists } from "./RequestForm";
 import { SpecSelect } from "./SpecSelect";
-import { TransportFields, transportSummary, type TransportValue } from "./TransportFields";
+import { transportSummary, type TransportValue } from "./TransportFields";
 
 export type DetailProps = {
   request: {
@@ -30,7 +32,7 @@ export type DetailProps = {
     salesperson: string;
     source: "FORM" | "UPLOAD";
     upload: { id: string; fileName: string } | null;
-    status: RequestStatusName;
+    status: RequestStatusName | null;
     statusOther: string | null;
     transport: TransportValue;
     remarks: string | null;
@@ -82,18 +84,6 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
     setLineDelete(null);
     if (!res.ok) return toast.error(res.error);
     toast.success(res.message);
-  };
-
-  const removeRequest = async () => {
-    setBusy(true);
-    const res = await deleteRequestAction(r.id);
-    setBusy(false);
-    if (!res.ok) {
-      setDeleteOpen(false);
-      return toast.error(res.error);
-    }
-    toast.success(res.message);
-    router.push("/requests");
   };
 
   return (
@@ -274,7 +264,28 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
       </Card>
 
       <DispatchDialog open={dispatchOpen} onClose={() => setDispatchOpen(false)} requestId={r.id} requestNo={r.requestNo} items={r.items} transport={r.transport} />
-      {editOpen && <EditRequestDialog request={r} onClose={() => setEditOpen(false)} onDelete={() => { setEditOpen(false); setDeleteOpen(true); }} />}
+      {editOpen && (
+        <EditRequestDialog
+          request={{
+            id: r.id,
+            requestNo: r.requestNo,
+            requestDate: r.requestDate,
+            customerName: r.customerName,
+            salesperson: r.salesperson,
+            status: r.status,
+            statusOther: r.statusOther,
+            transport: r.transport,
+            remarks: r.remarks,
+            items: r.items.map((i) => ({ id: i.id, colourId: i.colourId, size: i.size, thickness: i.thickness, finish: i.finish, remarks: i.remarks, requested: i.availability.requested, issued: i.availability.issued })),
+          }}
+          options={{ colours, specs }}
+          onClose={() => setEditOpen(false)}
+          onDelete={() => {
+            setEditOpen(false);
+            setDeleteOpen(true);
+          }}
+        />
+      )}
 
       <Modal
         open={!!lineEdit}
@@ -313,16 +324,13 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
         confirmLabel="Remove"
         message={lineDelete && `${lineDelete.colourName} · ${lineDelete.size} · ${lineDelete.thickness} · ${lineDelete.finish} (${lineDelete.availability.requested} pcs) will be removed from ${r.requestNo}.`}
       />
-      <ConfirmDialog
-        open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={removeRequest}
-        busy={busy}
-        danger
-        title={`Delete ${r.requestNo}?`}
-        confirmLabel="Delete request"
-        message="The request and its colour lines will be permanently deleted. Requests with recorded dispatches can't be deleted."
-      />
+      {deleteOpen && (
+        <DeleteRequestDialog
+          request={{ id: r.id, requestNo: r.requestNo, customerName: r.customerName, lines: r.items.length, requested: r.summary.requested, issued: r.summary.issued }}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => router.push("/requests")}
+        />
+      )}
     </div>
   );
 }
@@ -362,87 +370,6 @@ function LineEditor({ value, onChange, colours, specs, locked }: { value: LineFo
   );
 }
 
-function EditRequestDialog({ request: r, onClose, onDelete }: { request: DetailProps["request"]; onClose: () => void; onDelete: () => void }) {
-  const [v, setV] = useState({
-    requestDate: r.requestDate,
-    customerName: r.customerName,
-    salesperson: r.salesperson,
-    status: r.status,
-    statusOther: r.statusOther ?? "",
-    transport: r.transport,
-    remarks: r.remarks ?? "",
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    setBusy(true);
-    const res = await updateRequestAction(r.id, { ...v, ...v.transport, transport: undefined });
-    setBusy(false);
-    if (!res.ok) {
-      setErrors(res.fieldErrors ?? {});
-      return toast.error(res.error);
-    }
-    toast.success(res.message);
-    onClose();
-  };
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="lg"
-      title={`Edit ${r.requestNo}`}
-      description="Request-level information. Colour lines are edited in the availability table."
-      footer={
-        <>
-          <button type="button" className="btn-ghost mr-auto text-red-600 hover:bg-red-50" onClick={onDelete}>
-            <Trash2 className="h-4 w-4" /> Delete request
-          </button>
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn-primary" onClick={save} disabled={busy}>
-            {busy ? "Saving…" : "Save changes"}
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Field label="Request date" required error={errors.requestDate}>
-            <input type="date" className="input" value={v.requestDate} onChange={(e) => setV({ ...v, requestDate: e.target.value })} />
-          </Field>
-          <Field label="Customer Name" required error={errors.customerName}>
-            <input className="input" value={v.customerName} onChange={(e) => setV({ ...v, customerName: e.target.value })} />
-          </Field>
-          <Field label="Salesperson" required error={errors.salesperson}>
-            <input className="input" value={v.salesperson} onChange={(e) => setV({ ...v, salesperson: e.target.value })} />
-          </Field>
-        </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Live Status" error={errors.status}>
-            <select className="input" value={v.status} onChange={(e) => setV({ ...v, status: e.target.value as RequestStatusName })}>
-              {REQUEST_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {REQUEST_STATUS_LABEL[s]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {v.status === "OTHER" && (
-            <Field label="Custom status" required error={errors.statusOther}>
-              <input className="input" value={v.statusOther} onChange={(e) => setV({ ...v, statusOther: e.target.value })} />
-            </Field>
-          )}
-        </div>
-        <TransportFields value={v.transport} onChange={(t) => setV({ ...v, transport: t })} errors={errors} />
-        <Field label="Remarks" error={errors.remarks}>
-          <textarea className="input min-h-[90px]" value={v.remarks} onChange={(e) => setV({ ...v, remarks: e.target.value })} />
-        </Field>
-      </div>
-    </Modal>
-  );
-}
-
 const ACTION_LABEL: Record<string, string> = {
   create: "Request created",
   update: "Request updated",
@@ -450,6 +377,7 @@ const ACTION_LABEL: Record<string, string> = {
   "edit-line": "Line edited",
   "add-lines": "Lines added",
   "remove-line": "Line removed",
+  delete: "Request deleted",
 };
 
 const FIELD_LABEL: Record<string, string> = {

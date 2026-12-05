@@ -20,7 +20,7 @@ export function KpiCards({ totals: t, stock }: { totals: Totals; stock: Stock })
         value={n(t.pending)}
         unit="pcs"
         tone={t.pending > 0 ? "amber" : undefined}
-        caption={t.closedUnissued > 0 ? `Still to issue on open requests · ${pcs(t.closedUnissued)} closed without issue` : "Still to issue on open (Pending / Other) requests"}
+        caption={t.closedUnissued > 0 ? `Still to issue on open requests · ${pcs(t.closedUnissued)} closed without issue` : "Still to issue on open (not set / Pending / Other) requests"}
       />
       <Kpi
         label="Total Available Sample Stock"

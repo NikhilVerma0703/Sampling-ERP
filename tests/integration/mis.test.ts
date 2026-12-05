@@ -139,8 +139,10 @@ describe("charts", () => {
       ["Ravi Kumar", 2, 20, 14],
       ["Meera", 2, 8, 0],
     ]);
+    // New requests start with Live Status not set (null) until the In-charge picks one.
     expect(d.statuses).toEqual([
-      { status: "PENDING", requests: 2 },
+      { status: null, requests: 2 },
+      { status: "PENDING", requests: 0 },
       { status: "COMPLETED", requests: 1 },
       { status: "DISPATCHED", requests: 1 },
       { status: "OTHER", requests: 0 },

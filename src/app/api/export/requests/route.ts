@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AVAILABILITY_LABEL } from "@/lib/domain/availability";
-import { REQUEST_STATUS_LABEL } from "@/lib/domain/constants";
+import { statusLabel } from "@/lib/domain/constants";
 import { isoToDbDate, todayIso } from "@/lib/domain/dates";
 import { tableToXlsx } from "@/lib/excel/stock-excel";
 import { requestParams } from "@/lib/request-params";
@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
         i.availability.available,
         i.availability.shortage,
         AVAILABILITY_LABEL[i.availability.state],
-        r.status === "OTHER" && r.statusOther ? r.statusOther : REQUEST_STATUS_LABEL[r.status],
+        statusLabel(r.status, r.statusOther),
         transportSummary(r),
         [r.remarks, i.remarks].filter(Boolean).join(" | "),
       ]),

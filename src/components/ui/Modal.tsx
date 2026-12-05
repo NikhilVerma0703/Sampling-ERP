@@ -19,7 +19,7 @@ export function Modal({
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "2xl";
 }) {
   useEffect(() => {
     if (!open) return;
@@ -34,7 +34,7 @@ export function Modal({
   }, [open, onClose]);
 
   if (!open) return null;
-  const width = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl" }[size];
+  const width = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl", "2xl": "max-w-6xl" }[size];
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-gray-900/40 p-3 pt-[6vh] backdrop-blur-[1px]" onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" className={cn("card w-full shadow-xl", width)} onMouseDown={(e) => e.stopPropagation()}>

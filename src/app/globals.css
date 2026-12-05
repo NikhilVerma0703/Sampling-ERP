@@ -57,4 +57,22 @@ table { font-variant-numeric: tabular-nums; }
   .table-grid { @apply border-collapse; }
   .table-grid > thead > tr > th { @apply border-b border-r border-b-gray-300 border-r-gray-200 bg-gray-100/80 py-3 text-gray-600 last:border-r-0; }
   .table-grid > tbody > tr > td { @apply border-b border-r border-gray-200 py-2 last:border-r-0; }
+
+  /* Sticky grid (DataTable stickyHeader): the header stays in view and pinned
+     columns stay put sideways. Separate borders, so every cell carries its own
+     lines while it is pinned; each cell draws only right + bottom, as before. */
+  .table-sticky { border-collapse: separate; border-spacing: 0; }
+  .table-sticky > thead > tr > th { @apply sticky top-0 z-20 bg-gray-100; }
+  .table-sticky > tbody > tr:last-child > td { @apply border-b-0; }
+  @media (min-width: 768px) {
+    .table-sticky > thead > tr > th.is-pinned { @apply z-30; }
+    .table-sticky > tbody > tr > td.is-pinned { @apply sticky z-10 bg-inherit; }
+    .table-sticky .is-pinned-l { left: var(--pin-left); }
+    .table-sticky .is-pinned-r { right: var(--pin-right); }
+    .table-sticky .is-pinned-edge-left { box-shadow: 6px 0 8px -6px rgb(15 23 42 / 0.14); }
+    /* The pinned right column draws its own left line, so the cell before it drops its right one. */
+    .table-sticky .is-pinned-edge-right { box-shadow: inset 1px 0 0 theme(colors.gray.200), -6px 0 8px -6px rgb(15 23 42 / 0.14); }
+    .table-sticky > thead > tr > th:has(+ .is-pinned-edge-right),
+    .table-sticky > tbody > tr > td:has(+ .is-pinned-edge-right) { @apply border-r-0; }
+  }
 }

@@ -96,6 +96,7 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
           <span className="mb-1 block text-xs text-gray-500">Live status</span>
           <select className="input w-auto" value={v.status} onChange={(e) => set({ status: e.target.value })}>
             <option value="">All statuses</option>
+            <option value="NONE">Not set</option>
             {REQUEST_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {REQUEST_STATUS_LABEL[s]}

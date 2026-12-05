@@ -17,6 +17,13 @@ export const REQUEST_STATUS_LABEL: Record<RequestStatusName, string> = {
   DISPATCHED: "Dispatched",
   OTHER: "Other",
 };
+/** Filter value for requests whose Live Status hasn't been set yet (new requests start blank). */
+export const STATUS_NOT_SET = "NONE";
+/** Live Status as text: the custom text for Other, "" when not set yet. */
+export function statusLabel(status: RequestStatusName | null, other?: string | null): string {
+  if (!status) return "";
+  return status === "OTHER" && other ? other : REQUEST_STATUS_LABEL[status];
+}
 
 export const TRANSPORT_MODES = ["COURIER", "BY_HAND", "CONTAINER", "OTHER"] as const;
 export type TransportModeName = (typeof TRANSPORT_MODES)[number];

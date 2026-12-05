@@ -47,7 +47,7 @@ export async function stockTotals(f: MisFilters) {
            COUNT(*) FILTER (WHERE s.quantity > 0) AS specs,
            (SELECT SUM(i.quantity - i.issued_qty)
               FROM request_items i JOIN sample_requests r ON r.id = i.request_id JOIN colours c ON c.id = i.colour_id
-             WHERE r.status IN ('PENDING', 'OTHER') AND i.quantity > i.issued_qty AND ${colourScope(f)}) AS open_demand
+             WHERE (r.status IS NULL OR r.status IN ('PENDING', 'OTHER')) AND i.quantity > i.issued_qty AND ${colourScope(f)}) AS open_demand
     FROM stock_items s JOIN colours c ON c.id = s.colour_id
     WHERE ${colourScope(f)}`;
   return { pieces: num(s.pieces), specs: num(s.specs), openDemand: num(s.open_demand) };
@@ -122,14 +122,15 @@ async function salespersons(f: MisFilters): Promise<SalespersonPerformance[]> {
 }
 
 /** Requests (not pieces) by live status. */
-async function statuses(f: MisFilters): Promise<{ status: RequestStatusName; requests: number }[]> {
-  const rows = await prisma.$queryRaw<{ status: RequestStatusName; requests: bigint }[]>`
+async function statuses(f: MisFilters): Promise<{ status: RequestStatusName | null; requests: number }[]> {
+  const rows = await prisma.$queryRaw<{ status: RequestStatusName | null; requests: bigint }[]>`
     SELECT r.status::text AS status, COUNT(DISTINCT r.id) AS requests
     ${LINES_FROM}
     WHERE ${lineScope(f)}
     GROUP BY r.status`;
   const m = new Map(rows.map((r) => [r.status, num(r.requests)]));
-  return REQUEST_STATUSES.map((s) => ({ status: s, requests: m.get(s) ?? 0 }));
+  // null = Live Status not set yet.
+  return [null, ...REQUEST_STATUSES].map((s) => ({ status: s, requests: m.get(s) ?? 0 }));
 }
 
 export async function getMisDashboard(f: MisFilters, granularity: Granularity | null) {

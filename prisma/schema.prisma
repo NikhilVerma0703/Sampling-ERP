@@ -226,7 +226,8 @@ model SampleRequest {
   /// Same date + customer + salesperson + items => same fingerprint. Used to warn about re-imports.
   fingerprint   String         @map("fingerprint")
 
-  status         RequestStatus  @default(PENDING)
+  /// Live Status. NULL = not set yet (new requests): counted as open, like Pending.
+  status         RequestStatus?
   statusOther    String?        @map("status_other")
   transportMode  TransportMode? @map("transport_mode")
   trackingNumber String?        @map("tracking_number")

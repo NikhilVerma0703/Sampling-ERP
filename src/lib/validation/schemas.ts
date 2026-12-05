@@ -97,26 +97,53 @@ export type RequestFormInput = z.input<typeof requestFormSchema>;
 export type RequestFormValues = z.output<typeof requestFormSchema>;
 
 // ── Request edit (management) ──
-export const requestUpdateSchema = z
-  .object({
-    requestDate: isoDate,
-    customerName: trimmed(200, "Customer Name").min(1, "Customer Name is required"),
-    salesperson: trimmed(120, "Salesperson").min(1, "Salesperson is required"),
-    status: z.enum(REQUEST_STATUSES),
-    statusOther: optionalText(80),
-    transportMode: z.enum(TRANSPORT_MODES).nullable().optional().transform((v) => v ?? null),
-    trackingNumber: optionalText(80),
-    handPersonName: optionalText(120),
-    transportOther: optionalText(120),
-    remarks: optionalText(2000),
-  })
-  .superRefine((v, ctx) => {
-    if (v.status === "OTHER" && !v.statusOther) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["statusOther"], message: "Describe the status" });
-    if (v.transportMode === "OTHER" && !v.transportOther) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["transportOther"], message: "Describe the transport method" });
-    }
-  });
+const requestFields = z.object({
+  requestDate: isoDate,
+  customerName: trimmed(200, "Customer Name").min(1, "Customer Name is required"),
+  salesperson: trimmed(120, "Salesperson").min(1, "Salesperson is required"),
+  status: z.enum(REQUEST_STATUSES).nullable().optional().transform((v) => v ?? null),
+  statusOther: optionalText(80),
+  transportMode: z.enum(TRANSPORT_MODES).nullable().optional().transform((v) => v ?? null),
+  trackingNumber: optionalText(80),
+  handPersonName: optionalText(120),
+  transportOther: optionalText(120),
+  remarks: optionalText(2000),
+});
+const refineRequestFields = (v: z.output<typeof requestFields>, ctx: z.RefinementCtx) => {
+  if (v.status === "OTHER" && !v.statusOther) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["statusOther"], message: "Describe the status" });
+  if (v.transportMode === "OTHER" && !v.transportOther) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["transportOther"], message: "Describe the transport method" });
+  }
+};
+
+export const requestUpdateSchema = requestFields.superRefine(refineRequestFields);
 export type RequestUpdateInput = z.input<typeof requestUpdateSchema>;
+
+/** The whole request from the Edit dialog: fields plus every colour line (lines left out are removed). */
+export const requestEditSchema = requestFields
+  .extend({
+    lines: z
+      .array(
+        z.object({
+          id: z.string().min(1).nullable().optional().transform((v) => v ?? null),
+          colourId: z.string({ required_error: "Pick a colour" }).min(1, "Pick a colour"),
+          size: sizeSchema,
+          thickness: thicknessSchema,
+          finish: finishSchema,
+          quantity: quantitySchema,
+          remarks: optionalText(500),
+        }),
+      )
+      .min(1, "Add at least one colour line")
+      .max(300, "At most 300 lines per request"),
+    knownLineIds: z.array(z.string().min(1)).max(1000),
+  })
+  .superRefine(refineRequestFields);
+
+export const deleteRequestSchema = z.object({
+  id: z.string().min(1),
+  stock: z.enum(["KEEP", "RETURN"]).optional(),
+});
 
 export const requestPatchSchema = z.object({
   status: z.enum(REQUEST_STATUSES).optional(),

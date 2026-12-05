@@ -25,8 +25,26 @@ type Meta<T> = {
   className?: string;
   /** Merges this cell down over following rows: the number of rows it covers, or 0 when a cell above covers it. */
   rowSpan?: (row: T) => number;
+  /** Fixed column width in px (needed for the offset of pinned columns after it). */
+  width?: number;
+  /** Pins the column while the table scrolls sideways (stickyHeader tables, md screens and up). */
+  pin?: { side: "left" | "right"; offset: number; edge?: boolean };
 };
 const metaOf = <T,>(c: { columnDef: ColumnDef<T, unknown> }) => c.columnDef.meta as Meta<T> | undefined;
+
+function pinProps<T>(meta: Meta<T> | undefined, sticky: boolean) {
+  const style: React.CSSProperties = {};
+  if (meta?.width) Object.assign(style, { width: meta.width, minWidth: meta.width, maxWidth: meta.width });
+  const pin = sticky ? meta?.pin : undefined;
+  // The offset goes in a variable that only the md+ rule reads, so phones scroll every column normally.
+  if (pin) (style as Record<string, string | number>)[`--pin-${pin.side}`] = `${pin.offset}px`;
+  return {
+    style,
+    className: pin
+      ? cn("is-pinned", pin.side === "left" ? "is-pinned-l" : "is-pinned-r", pin.edge && (pin.side === "left" ? "is-pinned-edge-left" : "is-pinned-edge-right"))
+      : undefined,
+  };
+}
 
 export function DataTable<T>({
   columns,
@@ -40,6 +58,7 @@ export function DataTable<T>({
   rowClassName,
   renderBeforeRow,
   grid = false,
+  stickyHeader = false,
 }: {
   columns: ColumnDef<T, unknown>[];
   data: T[];
@@ -54,6 +73,8 @@ export function DataTable<T>({
   renderBeforeRow?: (row: T, prev: T | undefined, colSpan: number) => React.ReactNode;
   /** Ruled grid: borders between every row and column (see .table-grid). */
   grid?: boolean;
+  /** Header stays in view while the rows scroll, and columns with meta.pin stay put sideways (see .table-sticky). */
+  stickyHeader?: boolean;
 }) {
   const [visibility, setVisibility] = useState<VisibilityState>({});
   const [expanded, setExpanded] = useState({});
@@ -92,17 +113,22 @@ export function DataTable<T>({
         <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
         <ColumnMenu table={table} />
       </div>
-      {/* Grid: the last row's bottom lines (merged cells too) tuck under the footer's own line. */}
-      <div className={cn("overflow-x-auto", grid && "overflow-y-hidden")}>
-        <table className={cn("min-w-full", grid ? "table-grid -mb-px" : "divide-y divide-gray-100")}>
+      {/* Grid: the last row's bottom lines (merged cells too) tuck under the footer's own line.
+          Sticky: the rows scroll inside the card (up to the screen height) under a fixed header. */}
+      <div className={cn(stickyHeader ? "max-h-[calc(100vh-10rem)] overflow-auto overscroll-x-contain" : "overflow-x-auto", grid && !stickyHeader && "overflow-y-hidden")}>
+        <table className={cn("min-w-full", grid ? (stickyHeader ? "table-grid table-sticky" : "table-grid -mb-px") : "divide-y divide-gray-100")}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
-                {hg.headers.map((h) => (
-                  <th key={h.id} className={cn("th", metaOf(h.column)?.className)}>
-                    {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
-                  </th>
-                ))}
+                {hg.headers.map((h) => {
+                  const meta = metaOf(h.column);
+                  const pin = pinProps(meta, stickyHeader);
+                  return (
+                    <th key={h.id} className={cn("th", meta?.className, pin.className)} style={pin.style}>
+                      {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
+                    </th>
+                  );
+                })}
               </tr>
             ))}
           </thead>
@@ -115,13 +141,23 @@ export function DataTable<T>({
               table.getRowModel().rows.map((row, i, all) => (
                 <Fragment key={row.id}>
                   {renderBeforeRow?.(row.original, all[i - 1]?.original, row.getVisibleCells().length)}
-                  <tr className={cn("transition", grid ? "hover:bg-brand-50/40" : "hover:bg-gray-50/70", row.getIsExpanded() && "bg-brand-50/30", rowClassName?.(row.original))}>
+                  <tr
+                    data-expanded={row.getIsExpanded() || undefined}
+                    className={cn(
+                      "transition",
+                      // Pinned cells take the row's colour, so it must be solid there.
+                      stickyHeader ? "bg-white hover:bg-[#f6fafb] data-[expanded]:bg-[#eef5f7]" : grid ? "hover:bg-brand-50/40" : "hover:bg-gray-50/70",
+                      !stickyHeader && row.getIsExpanded() && "bg-brand-50/30",
+                      rowClassName?.(row.original),
+                    )}
+                  >
                     {row.getVisibleCells().map((cell) => {
                       const meta = metaOf(cell.column);
                       const span = meta?.rowSpan?.(row.original);
                       if (span === 0) return null;
+                      const pin = pinProps(meta, stickyHeader);
                       return (
-                        <td key={cell.id} rowSpan={span && span > 1 ? span : undefined} className={cn("td", meta?.className)}>
+                        <td key={cell.id} rowSpan={span && span > 1 ? span : undefined} className={cn("td", meta?.className, pin.className)} style={pin.style}>
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
                       );
