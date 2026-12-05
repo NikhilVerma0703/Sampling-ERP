@@ -10,7 +10,6 @@ const PAGES = [
   "/requests",
   "/requests/abc",
   "/history",
-  "/dispatches",
   "/inventory",
   "/inventory/add",
   "/inventory/transactions",
@@ -20,16 +19,15 @@ const PAGES = [
 ];
 
 describe("sidebar navigation", () => {
-  it("has six sections in workflow order", () => {
+  it("has five sections in workflow order", () => {
     expect(NAV_SECTIONS.map((s) => s.label)).toEqual([
       "Request Intake",
       "Request Management",
-      "Dispatch Tracking",
       "Inventory",
       "Sampling MIS & Reports",
       "Colour Master",
     ]);
-    expect(new Set(NAV_SECTIONS.map((s) => s.key)).size).toBe(6);
+    expect(new Set(NAV_SECTIONS.map((s) => s.key)).size).toBe(5);
   });
 
   it("puts every page in exactly one section", () => {

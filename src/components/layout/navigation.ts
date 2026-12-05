@@ -1,14 +1,14 @@
-// The app's navigation in one place: six sidebar sections, in the order the
-// work flows (requests come in → are managed → are dispatched; stock, MIS and
+// The app's navigation in one place: five sidebar sections, in the order the
+// work flows (requests come in → are managed and dispatched; stock, MIS and
 // the colour master support them). Each section groups its pages as tabs.
 // URLs stay as they are; a page only says which section it is in.
 
-import { Boxes, ChartColumn, ClipboardList, Inbox, Palette, Truck } from "lucide-react";
+import { Boxes, ChartColumn, ClipboardList, Inbox, Palette } from "lucide-react";
 
 export type NavTab = { href: string; label: string; /** Match this URL only, not pages below it. */ exact?: boolean };
 
 export type NavSection = {
-  key: "intake" | "requests" | "dispatches" | "inventory" | "mis" | "colours";
+  key: "intake" | "requests" | "inventory" | "mis" | "colours";
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -41,8 +41,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/history", label: "Request History / Search" },
     ],
   },
-  // A single page: dispatches are recorded on a request's page, and listed here.
-  { key: "dispatches", label: "Dispatch Tracking", href: "/dispatches", icon: Truck, paths: ["/dispatches"], tabs: [] },
   {
     key: "inventory",
     label: "Inventory",
