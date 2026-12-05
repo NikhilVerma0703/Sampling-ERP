@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { todayIso } from "@/lib/domain/dates";
+import { groupNumber } from "@/lib/domain/stock-groups";
 import { tableToXlsx } from "@/lib/excel/stock-excel";
 import { listStock, type StockListParams } from "@/lib/server/inventory";
 
@@ -18,18 +19,14 @@ export async function GET(req: NextRequest) {
     stock: get("stock") as StockListParams["stock"],
     sort: get("sort"),
     dir: get("dir") as "asc" | "desc" | undefined,
-    page: 1,
-    pageSize: 200,
+    all: true,
   };
-  const rows: Awaited<ReturnType<typeof listStock>>["rows"] = [];
-  for (let page = 1; ; page++) {
-    const res = await listStock({ ...params, page });
-    rows.push(...res.rows);
-    if (rows.length >= res.total || res.rows.length === 0) break;
-  }
+  const { rows } = await listStock(params);
   const buf = await tableToXlsx(
     "Stock Balance",
     [
+      // Catalogue order: series no. · colour no. · size no. (e.g. 1.2.3); a running number when sorted by a column.
+      { header: "S.No", width: 9 },
       { header: "Series", width: 14 },
       { header: "Colour Code", width: 12 },
       { header: "Colour Name", width: 30 },
@@ -41,7 +38,7 @@ export async function GET(req: NextRequest) {
       { header: "Open demand", width: 13, numFmt: "#,##0" },
       { header: "Free after demand", width: 16, numFmt: "#,##0" },
     ],
-    rows.map((r) => [r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free]),
+    rows.map((r, i) => [r.group ? groupNumber(r.group, "size") : i + 1, r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free]),
   );
   return new NextResponse(new Uint8Array(buf), {
     headers: {

@@ -10,6 +10,7 @@
 import type { Prisma, StockEntryKind, StockTxnType } from "@prisma/client";
 import { colourLabel } from "@/lib/domain/colours";
 import { isoToDbDate } from "@/lib/domain/dates";
+import { catalogueCompare, numberStockGroups, type CatalogueKey, type StockGroup } from "@/lib/domain/stock-groups";
 import { validateStockRows, type StockRowInput } from "@/lib/domain/stock-rows";
 import { audit } from "./audit";
 import { colourMatcher } from "./colours";
@@ -172,10 +173,13 @@ export type StockListParams = {
   thicknessId?: string;
   finishId?: string;
   stock?: "in" | "out" | "short";
+  /** A column to sort by. Without one the list is in catalogue order, grouped and numbered. */
   sort?: string;
   dir?: "asc" | "desc";
   page?: number;
   pageSize?: number;
+  /** Every matching row, no paging (exports). */
+  all?: boolean;
 };
 
 export type StockRow = {
@@ -194,6 +198,8 @@ export type StockRow = {
   /** quantity − openDemand (can be negative = shortage against open requests). */
   free: number;
   updatedAt: Date;
+  /** Series / colour / size numbering and totals (catalogue order only). */
+  group?: StockGroup;
 };
 
 /** Open demand per combination key "colourId|sizeId|thicknessId|finishId". */
@@ -234,18 +240,17 @@ export async function listStock(params: StockListParams) {
   if (and.length) where.AND = and;
 
   const dir = params.dir === "desc" ? "desc" : "asc";
-  const orderBy: Prisma.StockItemOrderByWithRelationInput[] =
-    params.sort === "quantity"
-      ? [{ quantity: dir }]
-      : params.sort === "updatedAt"
-        ? [{ updatedAt: dir }]
-        : params.sort === "code"
-          ? [{ colour: { code: dir } }]
-          : params.sort === "size"
-            ? [{ size: { value: dir } }]
-            : params.sort === "colour"
-              ? [{ colour: { name: dir } }]
-              : [{ colour: { series: { sortOrder: "asc" } } }, { colour: { code: "asc" } }, { colour: { name: "asc" } }];
+  const SORTS: Record<string, Prisma.StockItemOrderByWithRelationInput[]> = {
+    quantity: [{ quantity: dir }],
+    updatedAt: [{ updatedAt: dir }],
+    code: [{ colour: { code: dir } }],
+    size: [{ size: { value: dir } }],
+    colour: [{ colour: { name: dir } }],
+  };
+  // Catalogue order (Series → Colour → Size → Thickness → Finish) is numbered across
+  // the whole filtered list, so it is sorted here and paged afterwards.
+  const sortBy = params.sort ? SORTS[params.sort] : undefined;
+  const grouped = !sortBy;
 
   const include = {
     colour: { include: { series: true } },
@@ -256,11 +261,26 @@ export async function listStock(params: StockListParams) {
 
   // "short" depends on open demand, so it is filtered after loading.
   const computed = params.stock === "short";
-  const [items, total, demand] = await Promise.all([
-    prisma.stockItem.findMany({ where, include, orderBy, ...(computed ? {} : { skip: (page - 1) * pageSize, take: pageSize }) }),
-    computed ? Promise.resolve(0) : prisma.stockItem.count({ where }),
+  const pageInDb = !grouped && !computed && !params.all;
+  const [found, total, demand] = await Promise.all([
+    prisma.stockItem.findMany({ where, include, orderBy: sortBy, ...(pageInDb ? { skip: (page - 1) * pageSize, take: pageSize } : {}) }),
+    pageInDb ? prisma.stockItem.count({ where }) : Promise.resolve(0),
     openDemandMap(),
   ]);
+  const key = (s: (typeof found)[number]): CatalogueKey => ({
+    seriesOrder: s.colour.series.sortOrder,
+    seriesName: s.colour.series.name,
+    code: s.colour.code,
+    colourName: s.colour.name,
+    colourId: s.colourId,
+    sizeOrder: s.size.sortOrder,
+    size: s.size.value,
+    thicknessOrder: s.thickness.sortOrder,
+    thickness: s.thickness.value,
+    finishOrder: s.finish.sortOrder,
+    finish: s.finish.value,
+  });
+  const items = grouped ? found.sort((a, b) => catalogueCompare(key(a), key(b))) : found;
 
   let rows: StockRow[] = items.map((s) => {
     const d = demand.get(`${s.colourId}|${s.sizeId}|${s.thicknessId}|${s.finishId}`)?.qty ?? 0;
@@ -280,13 +300,10 @@ export async function listStock(params: StockListParams) {
       updatedAt: s.updatedAt,
     };
   });
-  let count = total;
-  if (computed) {
-    rows = rows.filter((r) => r.free < 0);
-    count = rows.length;
-    rows = rows.slice((page - 1) * pageSize, page * pageSize);
-  }
-  return { rows, total: count, page, pageSize };
+  if (computed) rows = rows.filter((r) => r.free < 0);
+  if (grouped) rows = numberStockGroups(rows);
+  if (pageInDb) return { rows, total, page, pageSize, grouped };
+  return { rows: params.all ? rows : rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize, grouped };
 }
 
 export type TxnListParams = {

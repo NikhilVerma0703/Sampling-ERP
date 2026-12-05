@@ -40,7 +40,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Stock Balance"
-        description="One balance per Series + Code + Colour + Size + Thickness + Finish. Open demand = pieces still to issue on Pending / Other requests."
+        description="One balance per Series + Code + Colour + Size + Thickness + Finish, listed series by series, colour by colour and size by size. Open demand = pieces still to issue on Pending / Other requests."
         actions={
           <a href={`/api/export/inventory?${exportQs}`} className="btn-secondary">
             <Download className="h-4 w-4" /> Export Excel
@@ -58,6 +58,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         total={data.total}
         page={data.page}
         pageSize={data.pageSize}
+        grouped={data.grouped}
         series={series.map((s) => ({ value: s.id, label: s.name }))}
         sizes={opts("SIZE")}
         thicknesses={opts("THICKNESS")}

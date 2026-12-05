@@ -30,6 +30,7 @@ export function DataTable<T>({
   toolbar,
   footer,
   rowClassName,
+  renderBeforeRow,
 }: {
   columns: ColumnDef<T, unknown>[];
   data: T[];
@@ -40,6 +41,8 @@ export function DataTable<T>({
   toolbar?: React.ReactNode;
   footer?: React.ReactNode;
   rowClassName?: (row: T) => string | undefined;
+  /** Extra full-width rows (e.g. group headings) placed before a row; `prev` is the row above it on this page. */
+  renderBeforeRow?: (row: T, prev: T | undefined, colSpan: number) => React.ReactNode;
 }) {
   const [visibility, setVisibility] = useState<VisibilityState>({});
   const [expanded, setExpanded] = useState({});
@@ -97,8 +100,9 @@ export function DataTable<T>({
                 <td colSpan={table.getVisibleLeafColumns().length}>{empty ?? <div className="p-8 text-center text-sm text-gray-500">No records</div>}</td>
               </tr>
             ) : (
-              table.getRowModel().rows.map((row) => (
+              table.getRowModel().rows.map((row, i, all) => (
                 <Fragment key={row.id}>
+                  {renderBeforeRow?.(row.original, all[i - 1]?.original, row.getVisibleCells().length)}
                   <tr className={cn("transition hover:bg-gray-50/70", row.getIsExpanded() && "bg-brand-50/30", rowClassName?.(row.original))}>
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className={cn("td", (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>

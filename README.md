@@ -95,7 +95,7 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 | Request Management | **All Requests** | All requests, latest first. Search, filters, sorting, paging, column choice and Excel export. Expand a row to see each line's requested / issued / available / shortage. |
 |  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
 |  | Request detail (opened from a request) | Edit status (Pending / Completed / Dispatched / Other), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
-| Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Filters and Excel export. |
+| Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters and Excel export (with the same S.No). |
 |  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
 |  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
 | Sampling MIS & Reports | KPIs & Charts + 5 reports | Five KPIs, four charts and five analytical reports (colour, series, customer, salesperson, stock movement & shortage), all following one set of filters, with Excel and PDF export. See below. |
@@ -203,6 +203,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - colour-master parsing
 - MIS periods (week, month, quarter and year boundaries), filters read from the URL, trend buckets, fulfilment rate, and report table search / sort / totals
 - sidebar: five sections, every page in exactly one, one active tab per page
+- Stock Balance catalogue order (series → colour code → size → thickness → finish, standard orders first) and its 1 / 1.1 / 1.1.1 numbering and totals
 
 `npm run test:db` runs the real workflows against PostgreSQL:
 - stock additions and adjustments
@@ -214,6 +215,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - stock options from live balances (sold-out specs drop out, open demand excludes the request's own lines)
 - request-time snapshots surviving a colour rename, and refreshed when a line's spec changes
 - Request History search: partial / case-insensitive names, pending + dispatched, date and status filters, paging across the whole database
+- Stock Balance: catalogue order and numbering from the database, numbering carried across pages, renumbered under series / out-of-stock / short / search filters, flat list when sorted, and the Excel S.No
 - MIS against hand-worked figures: KPIs equal the request tables' own sums, no double counting with multi-colour requests, every filter, pending vs closed without issue, zero-filled trend, all five reports (including the opening / closing stock identity and customer filter), and the Excel / PDF files
 
 It needs a **separate** database in `.env`:
