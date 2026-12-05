@@ -1,10 +1,9 @@
 // Stock options (exact spec + every other stocked spec of the same colour),
 // request-time snapshots and Request History search, against real PostgreSQL.
-import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
 import { analyseStock } from "@/lib/domain/stock-options";
-import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
+import { buildRequestTemplate } from "@/lib/excel/request-template";
 import { createColour, updateColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { searchHistory, historyParams } from "@/lib/server/history";
@@ -13,6 +12,7 @@ import { createDispatch, createRequest, getRequestDetail, updateRequestItem } fr
 import { ensureStandardSpecs } from "@/lib/server/specs";
 import { colourStockLines } from "@/lib/server/stock-options";
 import { previewUpload } from "@/lib/server/uploads";
+import { fillRequestForm, xlsxFile } from "../helpers/request-form";
 
 const spec = (r: { ok: boolean; spec?: SpecNormalised }) => r.spec!;
 const S5x10 = spec(normaliseSize("5x10"));
@@ -99,12 +99,9 @@ describe("stock options from live database balances", () => {
 
   it("the upload preview carries the stock of every colour in the file", async () => {
     const colours = (await prisma.colour.findMany({ include: { series: true } })).map((c) => ({ id: c.id, name: c.name, code: c.code, seriesName: c.series.name }));
-    const buf = await buildRequestTemplate({ colours, sizes: ["5×10"], thicknesses: ["20mm"], finishes: ["Polish"], blankRows: 5 });
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
-    ["03-12-2026", "Acme", "Ravi", "Brilliant White | Aurora | 1003", "5×10", "20mm", "Polish", 15].forEach((v, c) => (ws.getCell(5, 2 + c).value = v));
-    const file = new File([Buffer.from(await wb.xlsx.writeBuffer())], "r.xlsx");
+    const buf = await buildRequestTemplate({ colours, sizes: ["5×10"], thicknesses: ["20mm"], finishes: ["Polish"] });
+    const filled = await fillRequestForm(buf, { requestDate: "03-12-2026", customerName: "Acme", salesperson: "Ravi", lines: [["Aurora", "Brilliant White | Aurora | 1003", "5×10", "20mm", "Polish", 15]] });
+    const file = xlsxFile(filled, "r.xlsx");
     const p = await previewUpload(file);
     expect(p.stock).toHaveLength(6);
     expect(p.stock.every((l) => l.colourId === bw.id)).toBe(true);

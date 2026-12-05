@@ -106,22 +106,27 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
 
   const downloadExcel = async () => {
     const v = form.getValues();
-    const rows = v.colours.flatMap((c) =>
-      c.specs.map((s) => ({
-        requestDate: v.requestDate,
-        customerName: v.customerName,
-        salesperson: v.salesperson,
-        colour: byId.get(c.colourId) ? colourLabel(byId.get(c.colourId)!) : "",
-        size: s.size,
-        thickness: s.thickness,
-        finish: s.finish,
-        quantity: Number(s.quantity) || null,
-        remarks: s.remarks ?? "",
-      })),
-    );
+    const body = {
+      requestDate: /^\d{4}-\d{2}-\d{2}$/.test(v.requestDate ?? "") ? v.requestDate : null,
+      customerName: v.customerName,
+      salesperson: v.salesperson,
+      remarks: v.remarks || null,
+      lines: v.colours.flatMap((c) => {
+        const colour = byId.get(c.colourId);
+        return c.specs.map((s) => ({
+          series: colour?.seriesName ?? "",
+          colour: colour ? colourLabel(colour) : "",
+          size: s.size,
+          thickness: s.thickness,
+          finish: s.finish,
+          quantity: Number(s.quantity) || null,
+          remarks: s.remarks ?? "",
+        }));
+      }),
+    };
     setDownloading(true);
     try {
-      const res = await fetch("/api/templates/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rows }) });
+      const res = await fetch("/api/templates/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(await res.text());
       const blob = await res.blob();
       const a = document.createElement("a");

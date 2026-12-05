@@ -30,6 +30,8 @@ export type RowInput = {
   finish: string;
   quantity: string;
   remarks: string;
+  /** Remarks for the whole request (the form's Request Remarks box), the same on each of its rows. */
+  requestRemarks?: string;
 };
 
 export type RowField =
@@ -47,6 +49,7 @@ export type ValidRowValues = {
   finish: SpecNormalised;
   quantity: number;
   remarks: string | null;
+  requestRemarks: string | null;
 };
 
 export type RowResult = {
@@ -66,6 +69,8 @@ export type GroupResult = {
   requestDate: string;
   customerName: string;
   salesperson: string;
+  /** Request Remarks of the group's rows (distinct values joined), or null. */
+  remarks: string | null;
   rowNumbers: number[];
   validLines: number;
   totalQty: number;
@@ -128,6 +133,7 @@ export function validateRequestRows(
         requestDate: parseDateInput(i.requestDate) ?? i.requestDate,
         customerName: cleanText(i.customerName),
         salesperson: cleanText(i.salesperson),
+        remarks: null,
         rowNumbers: [],
         validLines: 0,
         totalQty: 0,
@@ -135,6 +141,8 @@ export function validateRequestRows(
       groups.set(r.groupKey, g);
     }
     g.rowNumbers.push(r.rowNumber);
+    const note = cleanText(i.requestRemarks);
+    if (note && !(g.remarks ?? "").split(" · ").includes(note)) g.remarks = g.remarks ? `${g.remarks} · ${note}` : note;
     if (r.values) {
       g.validLines++;
       g.totalQty += r.values.quantity;
@@ -180,7 +188,12 @@ function validateOne(input: RowInput, excluded: boolean, ctx: ValidationContext,
     if (!colour) errors.push({ field: "colour", message: "The selected colour no longer exists — pick it again" });
   } else {
     const m = ctx.matcher.match(input.colourText, { series: input.seriesText, code: input.codeText });
-    if (m.ok) colour = m.colour;
+    const series = cleanText(input.seriesText);
+    if (m.ok && series && normKey(series) !== normKey(m.colour.seriesName)) {
+      // The Series column and the colour picked disagree (e.g. the series was changed after picking).
+      errors.push({ field: "colour", message: `"${m.colour.name}" is in series ${m.colour.seriesName}, not ${series}` });
+      colourSuggestions = [m.colour];
+    } else if (m.ok) colour = m.colour;
     else {
       errors.push({ field: "colour", message: m.message });
       colourSuggestions = m.suggestions;
@@ -211,6 +224,8 @@ function validateOne(input: RowInput, excluded: boolean, ctx: ValidationContext,
 
   const remarks = cleanText(input.remarks);
   if (remarks.length > 500) errors.push({ field: "remarks", message: "Remarks are too long (max 500 characters)" });
+  const requestRemarks = cleanText(input.requestRemarks);
+  if (requestRemarks.length > 1000) errors.push({ field: "row", message: "Request Remarks are too long (max 1000 characters)" });
 
   const groupKey = requestDate && customerName && salesperson ? groupKeyOf(requestDate, customerName, salesperson) : null;
   const values: ValidRowValues | null =
@@ -225,6 +240,7 @@ function validateOne(input: RowInput, excluded: boolean, ctx: ValidationContext,
           finish: specs.FINISH,
           quantity: qty.value,
           remarks: remarks || null,
+          requestRemarks: requestRemarks || null,
         }
       : null;
 

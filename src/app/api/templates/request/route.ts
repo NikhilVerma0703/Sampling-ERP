@@ -13,20 +13,22 @@ const xlsxHeaders = (name: string) => ({
   "cache-control": "no-store",
 });
 
-/** Blank Sampling Request Form with the current colour master and options. */
+/** The blank Sampling Request Form for salespersons, with today's colour master and options. */
 export async function GET() {
   const [colours, specs] = await Promise.all([listColours(), specLists()]);
-  const buf = await buildRequestTemplate({ colours, ...specs, blankRows: 300 });
+  const buf = await buildRequestTemplate({ colours, ...specs });
   return new NextResponse(new Uint8Array(buf), { headers: xlsxHeaders(`Sampling-Request-Form-${todayIso()}.xlsx`) });
 }
 
-const rowsSchema = z.object({
-  rows: z
+const requestSchema = z.object({
+  requestDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  customerName: z.string().max(200),
+  salesperson: z.string().max(120),
+  remarks: z.string().max(1000).nullable().optional(),
+  lines: z
     .array(
       z.object({
-        requestDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        customerName: z.string().max(200),
-        salesperson: z.string().max(120),
+        series: z.string().max(80),
         colour: z.string().max(200),
         size: z.string().max(40),
         thickness: z.string().max(40),
@@ -38,11 +40,11 @@ const rowsSchema = z.object({
     .max(2000),
 });
 
-/** The in-app form, written back into the same Excel template (filled rows + blank rows). */
+/** A request entered in the app, written into the same Request Form (details + lines). */
 export async function POST(req: Request) {
-  const parsed = rowsSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return new NextResponse("Invalid rows", { status: 400 });
+  const parsed = requestSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return new NextResponse("Invalid request", { status: 400 });
   const [colours, specs] = await Promise.all([listColours(), specLists()]);
-  const buf = await buildRequestTemplate({ colours, ...specs, rows: parsed.data.rows, blankRows: 50 });
+  const buf = await buildRequestTemplate({ colours, ...specs, request: parsed.data });
   return new NextResponse(new Uint8Array(buf), { headers: xlsxHeaders("Sampling-Request.xlsx") });
 }

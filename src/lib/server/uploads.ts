@@ -230,6 +230,7 @@ export async function confirmUpload(file: File, payload: ConfirmPayload) {
           requestDate: v0.requestDate,
           customerName: v0.customerName,
           salesperson: v0.salesperson,
+          remarks: g.remarks,
           source: "UPLOAD",
           uploadId: upload.id,
           lines,

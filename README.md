@@ -89,8 +89,8 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 
 | Sidebar entry | Tab | Purpose |
 |---|---|---|
-| Request Intake | **Request Upload** | Upload the salespersons' Excel form. Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
-|  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form. |
+| Request Intake | **Request Upload** | Upload the salespersons' Excel form (**Download Request Form (Excel)** gives the blank form to share; see *Request Form (Excel) for salespersons*). Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
+|  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form (the same Request Form). Also has the **Download Request Form (Excel)** button. |
 |  | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
 | Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or the Request Form (**New request** and **Upload Excel** buttons on the page). Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search, filters (including "Not set" status), sorting, paging, column choice and Excel export. |
 |  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
@@ -105,9 +105,26 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 
 Each submission becomes **one parent request** (`SR-2026-00001`) with **one child line per colour + specification**. In an upload, rows with the same *Date + Customer + Salesperson* make one request.
 
+### Request Form (Excel) for salespersons
+
+The standard way for salespersons to send sample requests. **Download Request Form (Excel)** (on Request Upload and Request Form) generates the blank form with that day's colour master and options. Share it with every salesperson; they fill it in Excel (desktop, web or mobile), save it and email it to the In-charge, who uploads it on Request Upload. No ERP access is needed to fill it.
+
+- **Request Form** sheet:
+  - **A. Request details**, entered once: Request Date, Customer Name, Salesperson (required) and Request Remarks. An *Entered so far* box counts the lines and pieces.
+  - **B. Colour & specification lines**: 300 numbered rows, one per colour + specification (the same colour in another size or finish is another row). Columns: S.No · Series · Colour Name · Size (inches) · Thickness · Finish Type · Quantity (pcs) · Remarks.
+- **Dropdowns:** Series; Colour Name, which lists only the colours of the row's Series (all colours while Series is empty), shown as `Name | Series | Code`; Size; Thickness; Finish Type. A value that isn't in a list (a new colour or size) can still be typed: Excel warns, the salesperson clicks Yes, and the upload preview flags it.
+- **Validation:** a real date; whole quantities from 1 to 100,000; length limits on text.
+- **Protection:** the sheet is protected without a password, so headings and labels can't be changed by accident; only the white boxes take input.
+- **Other sheets:** **Instructions** (steps, a field guide, what to do for a new colour, a checklist before emailing) and **Colour List** (Series, Code, Name, Status, for searching and filtering). The lists behind the dropdowns are on a hidden sheet.
+- **One definition:** the form and the upload parser share one layout definition (`src/lib/excel/request-layout.ts`), so the form's structure and the format the ERP imports can't drift apart.
+- **Re-download after adding colours**, so the dropdowns include them. An older copy still works: a colour typed in is matched against the current master on upload.
+- **Request Form → Download as Excel** writes a request entered in the app into this same form.
+
 ### Excel upload rules
 
-- The file must be the request template. Missing columns are named in the error.
+- The file must be the Request Form (Excel). Older files laid out as one table with Request Date, Customer Name and Salesperson on every row are still read, including several requests in one sheet. Missing columns or request details are named in the error.
+- Request Remarks from the form are saved on the request.
+- If a row's Series and its Colour Name disagree (for example, the Series was changed after picking the colour), the row is flagged with the colour's real series so the In-charge picks the right one.
 - Every row that has data is shown. Nothing is skipped silently: blank rows are counted and reported.
 - Each row is checked for a known colour, valid size / thickness / finish, a whole-number quantity, the date, customer and salesperson.
 - Colours are matched by any of these: the dropdown label (`Name | Series | Code`), the code alone, the name, or an alternative name (for example "Lagoon / Cielo" matches "Cielo"). Unknown names get "Did you mean…" suggestions. A name that exists in two series must include the series.
@@ -211,7 +228,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - availability calculation
 - stock options: exact match, shortage, ordering of same-colour alternatives, colour with no stock
 - upload row validation, grouping and duplicate detection
-- the Excel template → filled → parsed round trip
+- the Request Form (Excel): its layout, dropdowns (including the Series → Colour list), validation and protection; 25 lines filled → read back with the request details; a Series / Colour mismatch flagged; a request from the app written into the form and read back the same; labels read from the cell beside them; and older one-table files still read
 - colour-master parsing
 - MIS periods (week, month, quarter and year boundaries), filters read from the URL, trend buckets, fulfilment rate, and report table search / sort / totals
 - sidebar: five sections, every page in exactly one, one active tab per page
@@ -223,6 +240,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - dispatch deduction, partial dispatch, over-issue and no-stock refusals
 - repeated and parallel dispatch submits
 - two requests racing for the last pieces
+- the complete Request Form workflow: the form downloaded from the real route, 25 lines picked from its own dropdown lists, "emailed" as a renamed copy, previewed and imported; every line, the request details and remarks checked in the database, and no stock movement
 - Excel import, duplicate-file block, corrections, exclusions and duplicate-request confirmation
 - stock options from live balances (sold-out specs drop out, open demand excludes the request's own lines)
 - request-time snapshots surviving a colour rename, and refreshed when a line's spec changes

@@ -1,14 +1,18 @@
-// Round trip: the template the ERP hands out → filled like a salesperson
-// would → read back by the upload parser.
+// Round trip: the Request Form the ERP hands out → filled like a salesperson
+// would → read back by the upload parser. Plus the plain-table layout of older
+// forms, which the parser still reads.
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { ColourMatcher, type ColourRef } from "@/lib/domain/colours";
-import { validateRequestRows } from "@/lib/domain/request-rows";
+import { validateRequestRows, type SpecRef } from "@/lib/domain/request-rows";
+import { cellText } from "@/lib/excel/cells";
 import { parseColourMaster } from "@/lib/excel/master-parser";
+import { LINE_COLUMNS } from "@/lib/excel/request-layout";
 import { parseRequestWorkbook } from "@/lib/excel/request-parser";
 import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
 import { validateStockRows } from "@/lib/domain/stock-rows";
 import { buildStockTemplate, parseStockWorkbook, STOCK_SHEET_NAME } from "@/lib/excel/stock-excel";
+import { fillRequestForm, flatRequestSheet, type FilledLine } from "../helpers/request-form";
 
 const colours: ColourRef[] = [
   { id: "c1", name: "Echo White", code: "1001", seriesName: "Aurora" },
@@ -16,32 +20,158 @@ const colours: ColourRef[] = [
   { id: "c3", name: "Super White", code: null, seriesName: "Aurora" },
 ];
 const lists = { sizes: ["5×10", "8×12", "7×3.5", "10×10"], thicknesses: ["20mm", "8mm"], finishes: ["Polish", "Leather", "Honed", "Suede"] };
+const specs: SpecRef[] = [
+  ...lists.sizes.map((v) => ({ kind: "SIZE" as const, value: v, valueKey: v.replace("×", "x") })),
+  { kind: "THICKNESS", value: "20mm", valueKey: "20" },
+  { kind: "THICKNESS", value: "8mm", valueKey: "8" },
+  ...lists.finishes.map((v) => ({ kind: "FINISH" as const, value: v, valueKey: v.toLowerCase() })),
+];
+const validate = (rows: Parameters<typeof validateRequestRows>[0]) => validateRequestRows(rows, new Set(), { matcher: new ColourMatcher(colours), specs });
+const DEC5 = new Date(Date.UTC(2026, 11, 5));
 
-async function fill(buf: Buffer, rows: (string | number | Date | null)[][]) {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf as unknown as ArrayBuffer);
-  const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
-  rows.forEach((r, i) => r.forEach((v, c) => (ws.getCell(5 + i, 2 + c).value = v)));
-  return Buffer.from(await wb.xlsx.writeBuffer());
+/** 25 lines as a salesperson might fill them, with one empty row left in between. */
+function twentyFiveLines(): (FilledLine | null)[] {
+  const out: (FilledLine | null)[] = [];
+  for (let i = 0; i < 12; i++) out.push(["Aurora", "Echo White | Aurora | 1001", lists.sizes[i % 4], lists.thicknesses[Math.floor(i / 4) % 2], lists.finishes[Math.floor(i / 8)], i + 1]);
+  out.push(null);
+  for (let k = 0; k < 8; k++) out.push(["Aurora", "Super White | Aurora", lists.sizes[k % 4], lists.thicknesses[Math.floor(k / 4)], "Polish", 13 + k]);
+  out.push(["Nebula", "Alabaster | Nebula | 3001", "5×10", "20mm", "Polish", 3, "for the showroom"]);
+  out.push(["Nebula", "3001", "8x12", "20mm", "Polish", 2]); // code typed
+  out.push(["Nebula", "Alabaster", "10x10", "2cm", "polished", 1]); // plain name, other spellings
+  out.push([null, "Alabaster", "7x3.5", "20mm", "Polish", 4]); // no series
+  out.push(["Nebula", "Alabaster | Nebula | 3001", "12x24", "15mm", "Matt", 1000, "new size, thickness and finish"]);
+  return out;
 }
 
-describe("request template", () => {
-  it("has the form sheet, dropdowns and validation", async () => {
-    const buf = await buildRequestTemplate({ colours, ...lists, blankRows: 20 });
+describe("Request Form (Excel)", () => {
+  it("is a form: request details once, then a lines table with dropdowns, validation and protection", async () => {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(["Request Form", "Colour List", "Instructions", "Lists"]);
-    const ws = wb.getWorksheet("Request Form")!;
-    expect(ws.getRow(4).values).toContain("Colour Name");
-    expect(ws.getCell("E5").dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
-    expect(ws.getCell("I5").dataValidation).toMatchObject({ type: "whole" });
-    expect(wb.getWorksheet("Colour List")!.getCell("D2").value).toBe("Super White | Aurora"); // sorted Series → Code → Name; no-code colours last in series
+    await wb.xlsx.load((await buildRequestTemplate({ colours, ...lists })) as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Request Form", "Instructions", "Colour List", "Lists"]);
+    expect(wb.getWorksheet("Lists")!.state).toBe("veryHidden");
+
+    const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+    expect(["A5", "D5", "A6", "A7"].map((a) => cellText(ws.getCell(a).value))).toEqual(["Request Date *", "Salesperson *", "Customer Name *", "Request Remarks"]);
+    expect((ws.getRow(10).values as unknown[]).slice(1)).toEqual(LINE_COLUMNS.map((c) => c.header));
+    expect(ws.getCell("A310").value).toBe(300); // 300 numbered line rows
+    expect(ws.getCell("A311").value).toBeNull();
+
+    expect(ws.getCell("C5").dataValidation).toMatchObject({ type: "date" });
+    expect(ws.getCell("B11").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", formulae: ["Lists!$E$2:$E$3"] });
+    // Colour Name lists the colours of the row's Series (all colours while the Series is empty).
+    expect(ws.getCell("C310").dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
+    expect(ws.getCell("C310").dataValidation.formulae[0]).toBe(
+      'IF($B11="",Lists!$H$2:$H$4,OFFSET(Lists!$H$1,MATCH($B11,Lists!$G$2:$G$4,0),0,COUNTIF(Lists!$G$2:$G$4,$B11),1))',
+    );
+    for (const a of ["D11", "E11", "F11"]) expect(ws.getCell(a).dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
+    expect(ws.getCell("G11").dataValidation).toMatchObject({ type: "whole" });
+
+    // Protected (no password): only the input cells can be typed in.
+    expect((ws as unknown as { sheetProtection: unknown }).sheetProtection).toMatchObject({ sheet: true });
+    for (const a of ["C5", "F5", "C6", "C7", "B11", "H310"]) expect(ws.getCell(a).protection).toMatchObject({ locked: false });
+    for (const a of ["A5", "A11", "B10"]) expect(ws.getCell(a).protection?.locked).not.toBe(false);
+
+    // Each series is one block in the hidden list, so the dependent dropdown can pick it out.
+    const hidden = wb.getWorksheet("Lists")!;
+    expect([2, 3].map((r) => hidden.getCell(r, 5).value)).toEqual(["Aurora", "Nebula"]);
+    expect([2, 3, 4].map((r) => hidden.getCell(r, 7).value)).toEqual(["Aurora", "Aurora", "Nebula"]);
+    expect([2, 3, 4].map((r) => hidden.getCell(r, 8).value)).toEqual(["Super White | Aurora", "Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]); // same order as the app's colour lists
+    expect(wb.getWorksheet("Colour List")!.getRow(1).values).toContain("Status");
   });
 
-  it("round-trips: a filled template is read back row by row, grouped into requests", async () => {
-    const blank = await buildRequestTemplate({ colours, ...lists, blankRows: 50 });
+  it("round-trips 25 lines: every line is read back with the request details", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: DEC5,
+      customerName: "Acme Kitchens",
+      salesperson: "Ravi Kumar",
+      remarks: "Deliver to the site office; urgent",
+      lines: twentyFiveLines(),
+    });
+    const parsed = await parseRequestWorkbook(filled);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed).toMatchObject({ layout: "form", headerRow: 10, blankRowsSkipped: 1, extraColumns: [] });
+    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([...Array.from({ length: 12 }, (_, i) => 11 + i), ...Array.from({ length: 13 }, (_, i) => 24 + i)]);
+    for (const r of parsed.rows) {
+      expect(r).toMatchObject({ requestDate: "2026-12-05", customerName: "Acme Kitchens", salesperson: "Ravi Kumar", requestRemarks: "Deliver to the site office; urgent" });
+    }
+    expect(parsed.rows[0]).toMatchObject({ seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", size: "5×10", thickness: "20mm", finish: "Polish", quantity: "1", remarks: "" });
+    expect(parsed.rows[20]).toMatchObject({ seriesText: "Nebula", colourText: "Alabaster | Nebula | 3001", quantity: "3", remarks: "for the showroom" });
+
+    const result = validate(parsed.rows);
+    expect(result.summary).toMatchObject({ totalRows: 25, validRows: 25, errorRows: 0, requestCount: 1, colourCount: 3 });
+    expect(result.groups[0]).toMatchObject({ requestDate: "2026-12-05", customerName: "Acme Kitchens", remarks: "Deliver to the site office; urgent", totalQty: 1220, validLines: 25 });
+    expect(result.rows.map((r) => r.values!.colour.id)).toEqual([...Array(12).fill("c1"), ...Array(8).fill("c3"), ...Array(5).fill("c2")]);
+    expect(result.rows[22].values).toMatchObject({ size: { key: "10x10" }, thickness: { key: "20" }, finish: { value: "Polish" } });
+    expect(result.rows[24].warnings.length).toBe(3); // new size, thickness and finish are flagged
+  });
+
+  it("flags a colour that isn't in the Series picked on its row", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: DEC5,
+      customerName: "Acme",
+      salesperson: "Ravi",
+      lines: [["Nebula", "Echo White | Aurora | 1001", "5×10", "20mm", "Polish", 1]],
+    });
+    const parsed = await parseRequestWorkbook(filled);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const [row] = validate(parsed.rows).rows;
+    expect(row.errors).toEqual([{ field: "colour", message: '"Echo White" is in series Aurora, not Nebula' }]);
+    expect(row.colourSuggestions.map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it("a request entered in the app is written into the same form and reads back the same", async () => {
+    const buf = await buildRequestTemplate({
+      colours,
+      ...lists,
+      request: {
+        requestDate: "2026-12-05",
+        customerName: "Stone Co",
+        salesperson: "Meera",
+        remarks: "Two colours",
+        lines: [
+          { series: "Aurora", colour: "Echo White | Aurora | 1001", size: "5×10", thickness: "20mm", finish: "Polish", quantity: 4, remarks: "urgent" },
+          { series: "Nebula", colour: "Alabaster | Nebula | 3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: 2, remarks: null },
+        ],
+      },
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as unknown as ArrayBuffer);
+    expect((wb.getWorksheet(REQUEST_SHEET_NAME)!.getCell("F6").value as { result: string }).result).toBe("2 lines  ·  6 pcs");
+    const parsed = await parseRequestWorkbook(buf);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0]).toMatchObject({ rowNumber: 11, requestDate: "2026-12-05", customerName: "Stone Co", salesperson: "Meera", requestRemarks: "Two colours", seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", quantity: "4", remarks: "urgent" });
+    expect(parsed.rows[1]).toMatchObject({ rowNumber: 12, colourText: "Alabaster | Nebula | 3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: "2", remarks: "" });
+    expect(validate(parsed.rows).summary).toMatchObject({ validRows: 2, requestCount: 1 });
+  });
+
+  it("reads the value next to each label: a customer called 'Client' is not mistaken for a label", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: "05-12-2026",
+      customerName: "Client",
+      salesperson: "Customer",
+      lines: [["Aurora", "1001", "5×10", "20mm", "Polish", 2]],
+    });
+    const parsed = await parseRequestWorkbook(filled);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows[0]).toMatchObject({ requestDate: "05-12-2026", customerName: "Client", salesperson: "Customer" });
+    expect(parsed.rows[0].requestRemarks).toBeUndefined();
+  });
+
+  it("a blank form has no rows, and empty request details become row errors the In-charge can correct", async () => {
+    const blank = await buildRequestTemplate({ colours, ...lists });
+    const parsed = await parseRequestWorkbook(blank);
+    expect(parsed).toMatchObject({ ok: true, rows: [] });
+
+    const noDetails = await parseRequestWorkbook(await fillRequestForm(blank, { lines: [["Aurora", "1001", "5×10", "20mm", "Polish", 2]] }));
+    if (!noDetails.ok) throw new Error(noDetails.error);
+    const [row] = validate(noDetails.rows).rows;
+    expect(row.errors.map((e) => e.field)).toEqual(["requestDate", "customerName", "salesperson"]);
+  });
+
+  it("still reads a plain table with the details on every row (older forms, several requests in one sheet)", async () => {
     const d = new Date(Date.UTC(2026, 11, 3));
-    const filled = await fill(blank, [
+    const filled = await flatRequestSheet([
       [d, "Acme Kitchens", "Ravi", "Echo White | Aurora | 1001", "5×10", "20mm", "Polish", 4, "urgent"],
       [d, "Acme Kitchens", "Ravi", "Echo White | Aurora | 1001", "8×12", "20mm", "Leather", 2, null],
       [d, "Acme Kitchens", "Ravi", "3001", "10x5", "2cm", "polished", 1, null],
@@ -49,27 +179,19 @@ describe("request template", () => {
       ["04-12-2026", "Stone Co", "Meera", "Super White | Aurora", "12x24", "15mm", "Matt", 6, null],
     ]);
     const parsed = await parseRequestWorkbook(filled);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([5, 6, 7, 9]);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.layout).toBe("table");
+    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4, 6]);
     expect(parsed.blankRowsSkipped).toBe(1);
     expect(parsed.rows[0]).toMatchObject({ requestDate: "2026-12-03", customerName: "Acme Kitchens", quantity: "4", remarks: "urgent" });
 
-    const result = validateRequestRows(parsed.rows, new Set(), {
-      matcher: new ColourMatcher(colours),
-      specs: [
-        ...lists.sizes.map((v) => ({ kind: "SIZE" as const, value: v, valueKey: v.replace("×", "x") })),
-        { kind: "THICKNESS", value: "20mm", valueKey: "20" },
-        { kind: "THICKNESS", value: "8mm", valueKey: "8" },
-        ...lists.finishes.map((v) => ({ kind: "FINISH" as const, value: v, valueKey: v.toLowerCase() })),
-      ],
-    });
+    const result = validate(parsed.rows);
     expect(result.summary).toMatchObject({ totalRows: 4, validRows: 4, errorRows: 0, requestCount: 2 });
     expect(result.rows[2].values).toMatchObject({ colour: { id: "c2" }, size: { key: "5x10" }, thickness: { key: "20" }, finish: { value: "Polish" } });
-    expect(result.rows[3].warnings.length).toBe(3); // new size, thickness and finish are flagged
+    expect(result.groups.every((g) => g.remarks === null)).toBe(true);
   });
 
-  it("rejects a sheet that is not the request template", async () => {
+  it("rejects a sheet that is not the request form", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Sheet1");
     ws.addRow(["Name", "Phone"]);
@@ -84,7 +206,17 @@ describe("request template", () => {
     ws.addRow(["Request Date", "Customer Name", "Salesperson", "Colour Name", "Size", "Quantity"]);
     const res = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
     expect(res).toMatchObject({ ok: false });
-    if (!res.ok) expect(res.error).toMatch(/Thickness.*Finish Type/);
+    if (!res.ok) expect(res.error).toMatch(/Missing column\(s\): Thickness, Finish Type\./);
+  });
+
+  it("names the missing request details", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Request Form");
+    ws.addRow(["Customer Name", "Acme"]);
+    ws.addRow(["Colour Name", "Size", "Thickness", "Finish Type", "Quantity"]);
+    const res = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(res).toMatchObject({ ok: false });
+    if (!res.ok) expect(res.error).toMatch(/Missing request detail\(s\): Request Date, Salesperson/);
   });
 
   it("rejects a file that is not Excel", async () => {

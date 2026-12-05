@@ -25,6 +25,7 @@ import { confirmUploadAction, previewUploadAction, recheckDuplicatesAction } fro
 import { AddColourDialog } from "@/components/colours/AddColourDialog";
 import { ColourPicker } from "@/components/colours/ColourPicker";
 import type { PickerColour } from "@/components/colours/colour-search";
+import { DownloadRequestFormButton } from "@/components/requests/DownloadRequestFormButton";
 import type { SpecLists } from "@/components/requests/RequestForm";
 import { SpecSelect } from "@/components/requests/SpecSelect";
 import { StockChip, StockOptionsPanel } from "@/components/stock/StockOptions";
@@ -275,10 +276,15 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
           <span className="mt-1 text-sm text-gray-500">The standard Sampling Request Form (.xlsx). You will see every row before anything is saved.</span>
           <input ref={inputRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
         </label>
-        <div className="mt-3 text-center">
-          <a href="/api/templates/request" className="inline-flex items-center gap-1.5 text-sm text-brand hover:underline">
-            <FileSpreadsheet className="h-4 w-4" /> Download the request template
-          </a>
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-100 bg-brand-50/60 px-4 py-3">
+          <FileSpreadsheet className="h-5 w-5 shrink-0 text-brand" />
+          <div className="min-w-[14rem] flex-1 text-sm">
+            <div className="font-medium text-gray-900">Request Form for salespersons</div>
+            <div className="text-gray-600">
+              Share this Excel form with every salesperson. They fill it in Excel (no ERP login needed), save it and email it to you; you upload it here. Download it again after adding colours, so its lists include them.
+            </div>
+          </div>
+          <DownloadRequestFormButton />
         </div>
       </Card>
     );
@@ -429,6 +435,11 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
                 {g ? `${g.rowNumbers.length} line(s) · ${g.totalQty.toLocaleString("en-IN")} pcs` : "All rows excluded"}
                 {problems > 0 && <span className="ml-2 text-red-600">{problems} row(s) need correction</span>}
                 {shortLines > 0 && <span className="ml-2 text-amber-700">{shortLines} line(s) short of stock</span>}
+                {g?.remarks && (
+                  <span className="mt-0.5 block text-gray-600" title={g.remarks}>
+                    Request Remarks: {g.remarks}
+                  </span>
+                )}
               </>
             }
             extra={
@@ -497,7 +508,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         message={
           <div className="space-y-2">
             <p>
-              <b>{s.requestCount}</b> request(s) with <b>{s.totalRows - s.excludedRows}</b> colour line(s) will be added as <b>Pending</b>.
+              <b>{s.requestCount}</b> request(s) with <b>{s.totalRows - s.excludedRows}</b> colour line(s) will be added to Request Management. Their Live Status stays blank until you set it.
             </p>
             {s.excludedRows > 0 && <p>{s.excludedRows} excluded row(s) will be recorded in the upload history but not imported.</p>}
             {correctedRows.size > 0 && <p>{correctedRows.size} corrected row(s) — the original values are kept in the upload history.</p>}

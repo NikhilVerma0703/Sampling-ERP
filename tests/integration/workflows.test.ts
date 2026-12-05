@@ -3,14 +3,15 @@
 // dispatch deductions and every guard against wrong stock movements.
 import ExcelJS from "exceljs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { GET as downloadRequestForm } from "@/app/api/templates/request/route";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
-import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
 import { createColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { createStockEntry } from "@/lib/server/inventory";
 import { createDispatch, createRequest, getRequestDetail, listRequests, type DispatchInput } from "@/lib/server/requests";
 import { ensureStandardSpecs } from "@/lib/server/specs";
 import { confirmUpload, previewUpload } from "@/lib/server/uploads";
+import { fillRequestForm, flatRequestSheet, xlsxFile, type FilledLine } from "../helpers/request-form";
 
 const spec = (r: { ok: boolean; spec?: SpecNormalised }) => r.spec!;
 const S5x10 = spec(normaliseSize("5x10"));
@@ -253,16 +254,66 @@ describe("dispatch (the only thing that deducts stock)", () => {
 
 // ───────────────────────────── Excel upload ─────────────────────────────
 
+/** A plain table with the details on every row: several requests in one sheet (header in row 1, data from row 2). */
 async function filledTemplate(rows: (string | number | null)[][]): Promise<File> {
-  const colours = (await prisma.colour.findMany({ include: { series: true } })).map((c) => ({ id: c.id, name: c.name, code: c.code, seriesName: c.series.name }));
-  const buf = await buildRequestTemplate({ colours, sizes: ["5×10", "8×12"], thicknesses: ["20mm", "8mm"], finishes: ["Polish", "Leather"], blankRows: 30 });
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf as unknown as ArrayBuffer);
-  const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
-  rows.forEach((r, i) => r.forEach((v, c) => (ws.getCell(5 + i, 2 + c).value = v)));
-  const out = Buffer.from(await wb.xlsx.writeBuffer());
-  return new File([out], "requests.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  return xlsxFile(await flatRequestSheet(rows));
 }
+
+describe("Request Form (Excel): download → salesperson fills it → email → upload → import", () => {
+  it("imports all 25 lines of a filled form as one request, exactly as entered", async () => {
+    // 1. The In-charge downloads the form: the same route the Download Request Form (Excel) button calls.
+    const res = await downloadRequestForm();
+    expect(res.headers.get("content-type")).toMatch(/spreadsheetml/);
+    expect(res.headers.get("content-disposition")).toMatch(/attachment; filename="Sampling-Request-Form-\d{4}-\d{2}-\d{2}\.xlsx"/);
+    const template = Buffer.from(await res.arrayBuffer());
+
+    // 2. The salesperson picks every value from the form's own dropdown lists.
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(template as unknown as ArrayBuffer);
+    const hidden = wb.getWorksheet("Lists")!;
+    const column = (col: number) => {
+      const out: string[] = [];
+      for (let r = 2; hidden.getCell(r, col).value != null; r++) out.push(String(hidden.getCell(r, col).value));
+      return out;
+    };
+    const [sizes, thicknesses, finishes, colourSeries, colourLabels] = [column(1), column(2), column(3), column(7), column(8)];
+    expect(colourLabels).toEqual(["Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]);
+    const combos: FilledLine[] = [];
+    for (const f of finishes) for (const t of thicknesses) for (const sz of sizes) colourLabels.forEach((c, ci) => combos.push([colourSeries[ci], c, sz, t, f, 0]));
+    const lines = combos.slice(0, 25).map((l, i): FilledLine => [l[0], l[1], l[2], l[3], l[4], i + 1, i % 5 === 0 ? `line ${i + 1} note` : null]);
+    const filled = await fillRequestForm(template, {
+      requestDate: new Date(Date.UTC(2026, 11, 5)),
+      customerName: "Acme Kitchens",
+      salesperson: "Ravi Kumar",
+      remarks: "Deliver to the site office",
+      lines,
+    });
+
+    // 3. Email: the attachment arrives byte for byte, under the salesperson's file name.
+    const received = xlsxFile(Buffer.from(filled), "Request - Acme Kitchens - 05-12-2026.xlsx");
+
+    // 4. The In-charge uploads it: preview first, then import.
+    const preview = await previewUpload(received);
+    expect(preview).toMatchObject({ sheetName: "Request Form", blankRowsSkipped: 0, extraColumns: [] });
+    expect(preview.rows).toHaveLength(25);
+    const done = await confirmUpload(received, { expectedHash: preview.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] });
+    expect(done).toMatchObject({ lines: 25 });
+    expect(done.requestNos).toHaveLength(1);
+
+    // 5. Every record is in the ERP as entered.
+    const req = await prisma.sampleRequest.findFirstOrThrow({
+      include: { items: { orderBy: { lineNo: "asc" }, include: { size: true, thickness: true, finish: true } } },
+    });
+    expect(req).toMatchObject({ requestNo: done.requestNos[0], customerName: "Acme Kitchens", salesperson: "Ravi Kumar", remarks: "Deliver to the site office", source: "UPLOAD", status: null });
+    expect(req.requestDate.toISOString().slice(0, 10)).toBe("2026-12-05");
+    const ids = { "Echo White | Aurora | 1001": echo.id, "Alabaster | Nebula | 3001": alab.id } as Record<string, string>;
+    expect(
+      req.items.map((it) => [it.lineNo, it.colourId, it.size.value, it.thickness.value, it.finish.value, it.quantity, it.remarks, it.sourceRow]),
+    ).toEqual(lines.map((l, i) => [i + 1, ids[l[1]!], l[2], l[3], l[4], i + 1, l[6] ?? null, 11 + i]));
+    expect(await prisma.requestUpload.findFirstOrThrow()).toMatchObject({ fileName: "Request - Acme Kitchens - 05-12-2026.xlsx", totalRows: 25, importedRows: 25, requestCount: 1 });
+    expect(await prisma.stockTransaction.count()).toBe(0); // a request never moves stock
+  });
+});
 
 describe("Excel upload", () => {
   const goodRows = [
@@ -308,11 +359,11 @@ describe("Excel upload", () => {
     const file = await filledTemplate([...goodRows, ["03-12-2026", "Stone Co", "Meera", "Nonexistent", "5×10", "20mm", "Polish", 2, null]]);
     const p = await previewUpload(file);
     const base = { expectedHash: p.fileHash, excluded: [] as number[], acknowledgedDuplicates: [] as string[] };
-    await expect(confirmUpload(file, { ...base, corrections: {} })).rejects.toThrow(/row 8/);
+    await expect(confirmUpload(file, { ...base, corrections: {} })).rejects.toThrow(/row 5/);
     expect(await prisma.sampleRequest.count()).toBe(0);
 
     // Correct the colour by picking it, as the preview grid does.
-    const res = await confirmUpload(file, { ...base, corrections: { "8": { colourId: echo.id } } });
+    const res = await confirmUpload(file, { ...base, corrections: { "5": { colourId: echo.id } } });
     expect(res.lines).toBe(4);
     const upload = await prisma.requestUpload.findFirstOrThrow();
     expect(upload.correctedRows).toBe(1);
@@ -321,7 +372,7 @@ describe("Excel upload", () => {
   it("excluded rows are recorded, not imported", async () => {
     const file = await filledTemplate([...goodRows, [null, null, null, "garbage", null, null, null, null, null]]);
     const p = await previewUpload(file);
-    const res = await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [8], acknowledgedDuplicates: [] });
+    const res = await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [5], acknowledgedDuplicates: [] });
     expect(res.lines).toBe(3);
     const upload = await prisma.requestUpload.findFirstOrThrow();
     expect(upload).toMatchObject({ totalRows: 4, excludedRows: 1, importedRows: 3 });
