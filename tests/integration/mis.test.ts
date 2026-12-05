@@ -185,28 +185,6 @@ describe("reports", () => {
       ["Meera", 2, 1, 1, 0, 2, 8, 0, 0],
     ]);
   });
-
-  it("stock movement: opening + added + adjusted − issued = closing, shortages and short-at-request", async () => {
-    const r = await loadReport("stock", filters({ period: "custom", from: "2026-11-11", to: "2026-11-30" }));
-    const row = (colour: string, size: string) => r.rows.find((x) => x.colour === colour && x.size === size)!;
-    expect(row("Brilliant White", "5×10")).toMatchObject({ opening: 20, added: 0, adjusted: 0, issued: 10, closing: 10, stock: 10, openDemand: 6, shortage: 0 });
-    expect(row("Alabaster", "5×10")).toMatchObject({ opening: 10, added: 0, adjusted: 3, issued: 4, closing: 9, stock: 9 });
-    expect(row("Brilliant White", "8×12")).toMatchObject({ linesRequested: 1, requested: 3, shortAtRequest: 1, state: "Short when requested" });
-    expect(row("Brilliant White", "10×10")).toMatchObject({ openDemand: 5, shortage: 5, state: "Short now" });
-    for (const x of r.rows) expect(Number(x.opening) + Number(x.added) + Number(x.adjusted) - Number(x.issued)).toBe(x.closing);
-
-    expect((await loadReport("stock", filters({ period: "custom", from: "2026-11-11", to: "2026-11-30" }), { view: "short" })).rows.map((x) => x.size)).toEqual(["10×10"]);
-    const all = await loadReport("stock", filters(ALL));
-    expect(all.rows.find((x) => x.colour === "Brilliant White" && x.size === "5×10")).toMatchObject({ opening: 0, added: 20, issued: 10, closing: 10 });
-  });
-
-  it("stock movement with a customer filter: only that customer's demand and issues", async () => {
-    const r = await loadReport("stock", filters({ ...ALL, customer: "stone co" }));
-    expect(r.rows.map((x) => [x.size, x.requested, x.issued]).sort()).toEqual([
-      ["10×10", 5, 0],
-      ["5×10", 6, 0],
-    ]);
-  });
 });
 
 describe("exports", () => {
@@ -219,18 +197,18 @@ describe("exports", () => {
   });
 
   it("produce a real Excel workbook and PDF", async () => {
-    const e = await buildReportExport("stock", (k) => ({ period: "all" })[k as "period"]);
+    const e = await buildReportExport("colours", (k) => ({ period: "all" })[k as "period"]);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await reportToXlsx(e)) as unknown as ArrayBuffer);
     const ws = wb.getWorksheet("Report")!;
-    expect(ws.getCell(1, 1).value).toBe("Stock Movement & Shortage Report");
+    expect(ws.getCell(1, 1).value).toBe("Colour-wise Analysis");
     // The header row is the one the autofilter sits on; the data and a totals row follow it.
     const headerAt = Number(/^[A-Z]+(\d+):/.exec(String(ws.autoFilter))?.[1]);
-    expect(ws.getRow(headerAt).getCell(1).value).toBe("Series");
+    expect(ws.getRow(headerAt).getCell(1).value).toBe("Rank");
     expect(ws.getRow(headerAt + e.rows.length + 1).getCell(1).value).toBe("Total");
     expect(wb.getWorksheet("Notes")).toBeTruthy();
     const pdf = await PDFDocument.load(await reportToPdf(e));
     expect(pdf.getPageCount()).toBeGreaterThan(0);
-    expect(pdf.getTitle()).toBe("Stock Movement & Shortage Report");
+    expect(pdf.getTitle()).toBe("Colour-wise Analysis");
   });
 });

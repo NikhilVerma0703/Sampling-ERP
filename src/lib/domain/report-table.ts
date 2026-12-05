@@ -22,8 +22,6 @@ export type ReportColumn = {
   width?: number;
   /** Included in the search box. Text columns are searchable unless set false. */
   searchable?: boolean;
-  /** Text values shown as a coloured badge (screen only), e.g. { "Short now": "red" }. */
-  badges?: Record<string, "red" | "amber" | "green" | "gray">;
 };
 
 export type ReportSort = { key: string; dir: "asc" | "desc" };

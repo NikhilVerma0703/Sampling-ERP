@@ -23,10 +23,10 @@ export const PENDING_QTY = Prisma.sql`CASE WHEN r.status IN ('PENDING', 'OTHER')
 export const CLOSED_UNISSUED_QTY = Prisma.sql`CASE WHEN r.status IN ('COMPLETED', 'DISPATCHED') THEN i.quantity - i.issued_qty ELSE 0 END`;
 
 /** Conditions on the request (alias r): period and people. */
-export function requestScope(f: MisFilters, { dates = true }: { dates?: boolean } = {}): Prisma.Sql {
+export function requestScope(f: MisFilters): Prisma.Sql {
   const c: Prisma.Sql[] = [Prisma.sql`TRUE`];
-  if (dates && f.from) c.push(Prisma.sql`r.request_date >= ${f.from}::date`);
-  if (dates && f.to) c.push(Prisma.sql`r.request_date <= ${f.to}::date`);
+  if (f.from) c.push(Prisma.sql`r.request_date >= ${f.from}::date`);
+  if (f.to) c.push(Prisma.sql`r.request_date <= ${f.to}::date`);
   if (f.salesperson) c.push(Prisma.sql`lower(r.salesperson) = lower(${f.salesperson})`);
   if (f.customer) c.push(Prisma.sql`lower(r.customer_name) = lower(${f.customer})`);
   return Prisma.join(c, " AND ");
@@ -45,9 +45,6 @@ export function colourScope(f: MisFilters, alias = "c"): Prisma.Sql {
 export function lineScope(f: MisFilters): Prisma.Sql {
   return Prisma.sql`${requestScope(f)} AND ${colourScope(f)}`;
 }
-
-/** True when a filter narrows the people (customer / salesperson). */
-export const hasPartyFilter = (f: MisFilters) => !!(f.salesperson || f.customer);
 
 /**
  * CTE `<name> (k, name)`: one spelling for each customer or salesperson name,

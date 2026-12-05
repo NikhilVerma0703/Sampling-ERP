@@ -9,7 +9,7 @@ import { MIS_REPORTS, optionValue, type ReportKey } from "@/lib/domain/mis-repor
 import type { ReportRow } from "@/lib/domain/report-table";
 import { prisma } from "../db";
 import { scopeTotals, type ScopeTotals } from "./dashboard";
-import { LINES_FROM, PENDING_QTY, colourScope, displayNames, hasPartyFilter, lineScope, requestScope } from "./scope";
+import { LINES_FROM, PENDING_QTY, colourScope, displayNames, lineScope } from "./scope";
 
 export type ReportSummaryItem = { label: string; value: string; hint?: string };
 export type ReportData = { rows: ReportRow[]; summary: ReportSummaryItem[]; truncated?: boolean };
@@ -288,131 +288,11 @@ async function salespersonReport(f: MisFilters): Promise<ReportData> {
   };
 }
 
-// ─────────────────────────── Stock movement & shortage ───────────────────────────
-
-async function stockReport(f: MisFilters, opts: Record<string, string>): Promise<ReportData> {
-  const view = optionValue(MIS_REPORTS.stock, "view", opts.view);
-  const party = hasPartyFilter(f);
-  const inPeriod = Prisma.join(
-    [Prisma.sql`TRUE`, ...(f.from ? [Prisma.sql`t.txn_date >= ${f.from}::date`] : []), ...(f.to ? [Prisma.sql`t.txn_date <= ${f.to}::date`] : [])],
-    " AND ",
-  );
-  const sinceFrom = f.from ? Prisma.sql`t.txn_date >= ${f.from}::date` : Prisma.sql`TRUE`;
-  const afterTo = f.to ? Prisma.sql`t.txn_date > ${f.to}::date` : Prisma.sql`FALSE`;
-  // Issued pieces narrowed to the customer / salesperson when one is chosen (deductions carry their request).
-  const issuedParty = party ? Prisma.sql`r.id IS NOT NULL AND ${requestScope(f, { dates: false })}` : Prisma.sql`TRUE`;
-
-  const rows = await prisma.$queryRaw<
-    {
-      colour: string; code: string | null; series: string; size: string; thickness: string; finish: string; stock: number;
-      added: number; adjusted: number; issued: number; since_from: number; after_to: number; moves: number;
-      open_demand: number; lines: number; requested: number; short_at_request: number;
-    }[]
-  >`
-    WITH mv AS (
-      SELECT s.colour_id, s.size_id, s.thickness_id, s.finish_id,
-             COALESCE(SUM(t.quantity) FILTER (WHERE t.type = 'ADDITION' AND ${inPeriod}), 0)::int AS added,
-             COALESCE(SUM(t.delta) FILTER (WHERE t.type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT') AND ${inPeriod}), 0)::int AS adjusted,
-             COALESCE(SUM(t.quantity) FILTER (WHERE t.type = 'DEDUCTION' AND ${inPeriod} AND ${issuedParty}), 0)::int AS issued,
-             COALESCE(SUM(t.delta) FILTER (WHERE ${sinceFrom}), 0)::int AS since_from,
-             COALESCE(SUM(t.delta) FILTER (WHERE ${afterTo}), 0)::int AS after_to,
-             COUNT(*) FILTER (WHERE ${inPeriod})::int AS moves
-      FROM stock_transactions t
-      JOIN stock_items s ON s.id = t.stock_item_id
-      LEFT JOIN sample_requests r ON r.id = t.request_id
-      GROUP BY 1, 2, 3, 4
-    ),
-    dm AS (
-      SELECT i.colour_id, i.size_id, i.thickness_id, i.finish_id, COUNT(*)::int AS lines, SUM(i.quantity)::int AS requested,
-             COUNT(*) FILTER (WHERE i.stock_at_entry IS NOT NULL AND i.stock_at_entry < i.quantity)::int AS short_at_request
-      ${LINES_FROM}
-      WHERE ${lineScope(f)}
-      GROUP BY 1, 2, 3, 4
-    ),
-    od AS (
-      SELECT i.colour_id, i.size_id, i.thickness_id, i.finish_id, SUM(i.quantity - i.issued_qty)::int AS open_qty
-      FROM request_items i JOIN sample_requests r ON r.id = i.request_id
-      WHERE r.status IN ('PENDING', 'OTHER') AND i.quantity > i.issued_qty
-      GROUP BY 1, 2, 3, 4
-    ),
-    keys AS (
-      SELECT colour_id, size_id, thickness_id, finish_id FROM dm
-      UNION
-      SELECT colour_id, size_id, thickness_id, finish_id FROM mv WHERE (${party}::boolean AND issued > 0) OR (NOT ${party}::boolean AND moves > 0)
-      UNION
-      SELECT od.colour_id, od.size_id, od.thickness_id, od.finish_id
-      FROM od LEFT JOIN stock_items s ON s.colour_id = od.colour_id AND s.size_id = od.size_id AND s.thickness_id = od.thickness_id AND s.finish_id = od.finish_id
-      WHERE NOT ${party}::boolean AND od.open_qty > COALESCE(s.quantity, 0)
-    )
-    SELECT c.name AS colour, c.code, se.name AS series, sz.value AS size, th.value AS thickness, fi.value AS finish,
-           COALESCE(si.quantity, 0) AS stock,
-           COALESCE(mv.added, 0) AS added, COALESCE(mv.adjusted, 0) AS adjusted, COALESCE(mv.issued, 0) AS issued,
-           COALESCE(mv.since_from, 0) AS since_from, COALESCE(mv.after_to, 0) AS after_to, COALESCE(mv.moves, 0) AS moves,
-           COALESCE(od.open_qty, 0) AS open_demand,
-           COALESCE(dm.lines, 0) AS lines, COALESCE(dm.requested, 0) AS requested, COALESCE(dm.short_at_request, 0) AS short_at_request
-    FROM keys k
-    JOIN colours c ON c.id = k.colour_id
-    JOIN series se ON se.id = c.series_id
-    JOIN spec_options sz ON sz.id = k.size_id
-    JOIN spec_options th ON th.id = k.thickness_id
-    JOIN spec_options fi ON fi.id = k.finish_id
-    LEFT JOIN stock_items si ON si.colour_id = k.colour_id AND si.size_id = k.size_id AND si.thickness_id = k.thickness_id AND si.finish_id = k.finish_id
-    LEFT JOIN mv ON mv.colour_id = k.colour_id AND mv.size_id = k.size_id AND mv.thickness_id = k.thickness_id AND mv.finish_id = k.finish_id
-    LEFT JOIN dm ON dm.colour_id = k.colour_id AND dm.size_id = k.size_id AND dm.thickness_id = k.thickness_id AND dm.finish_id = k.finish_id
-    LEFT JOIN od ON od.colour_id = k.colour_id AND od.size_id = k.size_id AND od.thickness_id = k.thickness_id AND od.finish_id = k.finish_id
-    WHERE ${colourScope(f)}
-    LIMIT ${MAX_ROWS + 1}`;
-
-  const all = rows.slice(0, MAX_ROWS).map((r) => {
-    const shortage = Math.max(0, r.open_demand - r.stock);
-    return {
-      series: r.series,
-      code: r.code,
-      colour: r.colour,
-      size: r.size,
-      thickness: r.thickness,
-      finish: r.finish,
-      // Balances by ledger date: now, minus everything dated after the point in time.
-      opening: r.stock - r.since_from,
-      added: r.added,
-      adjusted: r.adjusted,
-      issued: r.issued,
-      closing: r.stock - r.after_to,
-      stock: r.stock,
-      openDemand: r.open_demand,
-      shortage,
-      linesRequested: r.lines,
-      requested: r.requested,
-      shortAtRequest: r.short_at_request,
-      state: shortage > 0 ? "Short now" : r.short_at_request > 0 ? "Short when requested" : "OK",
-      _moves: r.moves,
-    };
-  });
-  const filtered = all.filter((r) =>
-    view === "short" ? r.shortage > 0 : view === "unavailable" ? r.shortAtRequest > 0 : view === "movement" ? r.added !== 0 || r.adjusted !== 0 || r.issued !== 0 : true,
-  );
-  const sum = (key: "added" | "adjusted" | "issued" | "shortage" | "shortAtRequest") => all.reduce((s, r) => s + r[key], 0);
-  const shortNow = all.filter((r) => r.shortage > 0);
-  const wasShort = all.filter((r) => r.shortAtRequest > 0);
-  return {
-    rows: filtered.map(({ _moves, ...r }) => r),
-    truncated: rows.length > MAX_ROWS,
-    summary: [
-      { label: "Stock added", value: `${qty(sum("added"))} pcs` },
-      { label: "Issued", value: `${qty(sum("issued"))} pcs`, hint: party ? "for the selected customer / salesperson" : undefined },
-      { label: "Net adjustments", value: `${sum("adjusted") > 0 ? "+" : ""}${qty(sum("adjusted"))} pcs` },
-      { label: "Short now", value: `${qty(shortNow.length)} combination${shortNow.length === 1 ? "" : "s"}`, hint: `${qty(sum("shortage"))} pcs short against open requests` },
-      { label: "Short when requested", value: `${qty(wasShort.length)} combination${wasShort.length === 1 ? "" : "s"}`, hint: `${qty(sum("shortAtRequest"))} request line(s)` },
-    ],
-  };
-}
-
 const LOADERS: Record<ReportKey, (f: MisFilters, opts: Record<string, string>) => Promise<ReportData>> = {
   colours: colourReport,
   series: (f) => seriesReport(f),
   customers: (f) => customerReport(f),
   salespersons: (f) => salespersonReport(f),
-  stock: stockReport,
 };
 
 export function loadReport(key: ReportKey, f: MisFilters, opts: Record<string, string> = {}): Promise<ReportData> {

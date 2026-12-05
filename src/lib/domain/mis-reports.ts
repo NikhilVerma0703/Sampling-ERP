@@ -5,7 +5,7 @@
 
 import type { ReportColumn, ReportSort } from "./report-table";
 
-export const REPORT_KEYS = ["colours", "series", "customers", "salespersons", "stock"] as const;
+export const REPORT_KEYS = ["colours", "series", "customers", "salespersons"] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
 export type ReportOption = { key: string; label: string; choices: { value: string; label: string }[] };
@@ -142,52 +142,6 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
     ],
     defaultSort: { key: "requested", dir: "desc" },
     notes: [...COMMON_NOTES, "Salesperson names are grouped regardless of capitalisation."],
-  },
-  stock: {
-    key: "stock",
-    title: "Stock Movement & Shortage Report",
-    nav: "Stock Movement & Shortage",
-    description: "Stock added, adjusted and issued per colour + specification, current shortages against open requests, and combinations that were short when requested.",
-    columns: [
-      { key: "series", label: "Series", kind: "text", width: 12 },
-      { key: "code", label: "Code", kind: "text", width: 8 },
-      { key: "colour", label: "Colour Name", kind: "text", width: 22 },
-      { key: "size", label: "Size", kind: "text", width: 8 },
-      { key: "thickness", label: "Thickness", kind: "text", width: 9 },
-      { key: "finish", label: "Finish", kind: "text", width: 9 },
-      { key: "opening", label: "Opening", kind: "qty", total: "sum", width: 9, hint: "Stock at the start of the period (by ledger date)" },
-      { key: "added", label: "Added", kind: "qty", total: "sum", width: 8, hint: "Stock additions in the period" },
-      { key: "adjusted", label: "Adjusted (net)", kind: "qty", total: "sum", width: 9, hint: "Adjustments in the period: in minus out" },
-      { key: "issued", label: "Issued", kind: "qty", total: "sum", width: 8, hint: "Pieces dispatched in the period" },
-      { key: "closing", label: "Closing", kind: "qty", total: "sum", width: 9, hint: "Stock at the end of the period (by ledger date)" },
-      { key: "stock", label: "In stock now", kind: "qty", total: "sum", width: 9 },
-      { key: "openDemand", label: "On open requests", kind: "qty", total: "sum", width: 10, hint: "Pieces still to issue on Pending / Other requests" },
-      { key: "shortage", label: "Short now", kind: "qty", total: "sum", width: 9, hint: "On open requests minus in stock now" },
-      { key: "linesRequested", label: "Lines requested", kind: "int", total: "sum", width: 9, hint: "Request lines for this combination in the period" },
-      { key: "requested", label: "Requested (pcs)", kind: "qty", total: "sum", width: 10 },
-      { key: "shortAtRequest", label: "Times short when requested", kind: "int", total: "sum", width: 11, hint: "Lines whose stock of this exact combination was below the requested quantity when recorded" },
-      { key: "state", label: "Status", kind: "text", width: 16, badges: { "Short now": "red", "Short when requested": "amber", OK: "gray" } },
-    ],
-    defaultSort: { key: "shortage", dir: "desc" },
-    options: [
-      {
-        key: "view",
-        label: "Show",
-        choices: [
-          { value: "all", label: "All combinations with activity" },
-          { value: "short", label: "Short now" },
-          { value: "unavailable", label: "Short when requested" },
-          { value: "movement", label: "With stock movement" },
-        ],
-      },
-    ],
-    notes: [
-      "Movements (opening, added, adjusted, issued, closing) are by ledger date: the stock entry date or the dispatch date.",
-      "Opening + Added + Adjusted − Issued = Closing for each combination (without a customer or salesperson filter).",
-      "In stock now, On open requests and Short now are current figures; only the series and colour filters apply to them.",
-      "Times short when requested uses the stock recorded on each request line when it was entered; lines entered before that was recorded are not counted.",
-      "With a customer or salesperson filter, Issued, Lines requested, Requested and Times short count only that customer's or salesperson's requests; stock figures stay company-wide.",
-    ],
   },
 };
 

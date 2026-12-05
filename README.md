@@ -98,7 +98,7 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 | Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters and Excel export (with the same S.No). |
 |  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. |
 |  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
-| Sampling MIS & Reports | KPIs & Charts + 5 reports | Five KPIs, four charts and five analytical reports (colour, series, customer, salesperson, stock movement & shortage), all following one set of filters, with Excel and PDF export. See below. |
+| Sampling MIS & Reports | KPIs & Charts + 4 reports | Five KPIs, four charts and four analytical reports (colour, series, customer, salesperson), all following one set of filters, with Excel and PDF export. See below. |
 | Colour Master | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
 
 ### Request IDs
@@ -149,7 +149,7 @@ Shown on the upload preview (straight after the file is read) and on every reque
 
 ### Sampling MIS & Reports
 
-Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and the five reports (`/mis/reports/<name>`). Switching tabs keeps the filters. Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
+Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and the four reports (`/mis/reports/<name>`). Switching tabs keeps the filters. Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
 
 **Filters** (one bar, shared by every MIS page and kept in the URL, so a filtered view can be bookmarked):
 - Period: Today, Yesterday, This Week (Monday–Sunday), This Month (default), Last Month, This Quarter, This Year (calendar quarters and year), All Time, or a Custom Date Range. "Today" is India time.
@@ -169,7 +169,7 @@ Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and 
 So Requested = Issued + Pending + Closed without issue, always.
 
 **How figures are counted:**
-- Request figures go by **request date**. What was issued against a request counts with that request, even if it was dispatched later. (Stock movements in the stock report go by their own ledger date.)
+- Request figures go by **request date**. What was issued against a request counts with that request, even if it was dispatched later.
 - A request is counted once however many lines it has (`COUNT(DISTINCT)`); pieces are summed line by line. With a colour or series filter, only the matching lines' pieces count.
 - Totals of percentage columns are recomputed from the summed pieces, never averaged.
 
@@ -183,7 +183,6 @@ So Requested = Issued + Pending + Closed without issue, always.
 | Series-wise | Demand per series, how many of its colours were asked for, its most requested colour. |
 | Customer-wise | Customers by demand, open requests, colours, salespersons, first and last request. The name links to that customer's Request History. |
 | Salesperson-wise | Requests by status, customers served, pieces requested and issued, fulfilment. Links to Request History. |
-| Stock Movement & Shortage | Per Colour + Size + Thickness + Finish: opening, added, adjusted, issued, closing for the period (Opening + Added + Adjusted − Issued = Closing), stock now, open demand, shortage now, and how often a line was short when it was requested (from the stock recorded on the line). Views: all, short now, short when requested, with movement. |
 
 **Exports:** every report has **Excel** and **PDF** buttons. The file contains exactly what the screen shows: the same filters, report option, search and sort, the applied filters written at the top, a totals row, and the counting notes. PDFs are A4 landscape with the header repeated on each page. A report stops at 5,000 rows and says so.
 
@@ -216,7 +215,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - request-time snapshots surviving a colour rename, and refreshed when a line's spec changes
 - Request History search: partial / case-insensitive names, pending + dispatched, date and status filters, paging across the whole database
 - Stock Balance: catalogue order and numbering from the database, numbering carried across pages, renumbered under series / out-of-stock / short / search filters, flat list when sorted, and the Excel S.No
-- MIS against hand-worked figures: KPIs equal the request tables' own sums, no double counting with multi-colour requests, every filter, pending vs closed without issue, zero-filled trend, all five reports (including the opening / closing stock identity and customer filter), and the Excel / PDF files
+- MIS against hand-worked figures: KPIs equal the request tables' own sums, no double counting with multi-colour requests, every filter, pending vs closed without issue, zero-filled trend, all four reports, and the Excel / PDF files
 
 It needs a **separate** database in `.env`:
 

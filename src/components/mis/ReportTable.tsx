@@ -8,7 +8,6 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Search, X } from "lucide-react";
-import { Badge } from "@/components/ui/basics";
 import { applyTableQuery, formatCell, totalsOf, type ReportColumn, type ReportRow, type ReportSort } from "@/lib/domain/report-table";
 import { cn } from "@/lib/utils";
 
@@ -164,7 +163,6 @@ export function ReportTable({ columns, rows, defaultSort, exportHref, title }: {
 function Cell({ row, col }: { row: ReportRow; col: ReportColumn }) {
   const v = row[col.key];
   const text = formatCell(v, col.kind);
-  if (col.badges && typeof v === "string" && col.badges[v]) return <Badge tone={col.badges[v]}>{v}</Badge>;
   const href = col.hrefKey ? row[col.hrefKey] : null;
   if (href && text && text !== "—") {
     return (
