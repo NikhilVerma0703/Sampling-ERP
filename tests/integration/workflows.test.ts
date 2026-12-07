@@ -8,7 +8,7 @@ import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised
 import { createColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { createStockEntry } from "@/lib/server/inventory";
-import { createDispatch, createRequest, getRequestDetail, listRequests, type DispatchInput } from "@/lib/server/requests";
+import { createDispatch, createRequest, getRequestDetail, listRequests, updateRequestItem, type DispatchInput } from "@/lib/server/requests";
 import { ensureStandardSpecs } from "@/lib/server/specs";
 import { confirmUpload, previewUpload } from "@/lib/server/uploads";
 import { fillRequestForm, flatRequestSheet, xlsxFile, type FilledLine } from "../helpers/request-form";
@@ -250,6 +250,41 @@ describe("dispatch (the only thing that deducts stock)", () => {
     const issued = await prisma.requestItem.aggregate({ _sum: { issuedQty: true } });
     expect(issued._sum.issuedQty).toBe(4);
   });
+
+  it("two different dispatches of the same line at once: never more than requested, deducted once", async () => {
+    await addStock("1001", "5x10", 10);
+    const r = await newRequest(4);
+    const results = await Promise.allSettled([
+      createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 3 }])),
+      createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 3 }])),
+    ]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(String((results.find((x) => x.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/still to issue/);
+    expect((await prisma.requestItem.findUniqueOrThrow({ where: { id: r.itemId } })).issuedQty).toBe(3);
+    expect(await onHand(echo.id)).toBe(7);
+    expect(await prisma.stockTransaction.count({ where: { type: "DEDUCTION" } })).toBe(1);
+  });
+
+  it("a line edit racing a dispatch never leaves issued pieces on a different specification", async () => {
+    await addStock("1001", "5x10", 50);
+    await addStock("1001", "8x12", 50);
+    for (let round = 0; round < 6; round++) {
+      const r = await newRequest(4);
+      const edit = () => updateRequestItem(r.itemId, { colourId: echo.id, size: "8x12", thickness: "20mm", finish: "Polish", quantity: 4, remarks: null });
+      const dispatch = () => createDispatch(dispatchInput(r.id, [{ requestItemId: r.itemId, quantity: 2 }]));
+      // Alternate who starts first; either may win, but the result must always be consistent.
+      await Promise.allSettled(round % 2 ? [edit(), dispatch()] : [dispatch(), edit()]);
+      const item = await prisma.requestItem.findUniqueOrThrow({ where: { id: r.itemId } });
+      const lines = await prisma.dispatchLine.findMany({ where: { requestItemId: r.itemId }, include: { stockItem: true } });
+      expect(lines.reduce((s, l) => s + l.quantity, 0)).toBe(item.issuedQty);
+      for (const l of lines) expect([l.stockItem.colourId, l.stockItem.sizeId, l.stockItem.thicknessId, l.stockItem.finishId]).toEqual([item.colourId, item.sizeId, item.thicknessId, item.finishId]);
+    }
+    // Every piece that left stock is accounted for by an issued line, and the ledger balances.
+    const issued = (await prisma.requestItem.aggregate({ _sum: { issuedQty: true } }))._sum.issuedQty ?? 0;
+    expect((await onHand(echo.id, S5x10)) + (await onHand(echo.id, S8x12))).toBe(100 - issued);
+    const deducted = (await prisma.stockTransaction.aggregate({ where: { type: "DEDUCTION" }, _sum: { quantity: true } }))._sum.quantity ?? 0;
+    expect(deducted).toBe(issued);
+  });
 });
 
 // ───────────────────────────── Excel upload ─────────────────────────────
@@ -352,6 +387,17 @@ describe("Excel upload", () => {
     const again = await previewUpload(file);
     expect(again.alreadyImported).not.toBeNull();
     await expect(confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] })).rejects.toThrow(/already imported/);
+    expect(await prisma.sampleRequest.count()).toBe(2);
+  });
+
+  it("two confirms of the same file at the same moment import it once", async () => {
+    const file = await filledTemplate(goodRows);
+    const p = await previewUpload(file);
+    const payload = { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] };
+    const results = await Promise.allSettled([confirmUpload(file, payload), confirmUpload(file, payload), confirmUpload(file, payload)]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of results.filter((r) => r.status === "rejected")) expect(String((x as PromiseRejectedResult).reason)).toMatch(/already imported/);
+    expect(await prisma.requestUpload.count()).toBe(1);
     expect(await prisma.sampleRequest.count()).toBe(2);
   });
 

@@ -92,14 +92,21 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 | Request Intake | **Request Upload** | Upload the salespersons' Excel form (**Download Request Form (Excel)** gives the blank form to share; see *Request Form (Excel) for salespersons*). Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
 |  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form (the same Request Form). Also has the **Download Request Form (Excel)** button. |
 |  | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
-| Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or the Request Form (**New request** and **Upload Excel** buttons on the page). Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search, filters (including "Not set" status), sorting, paging, column choice and Excel export. |
-|  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Excel export of the same search. |
+| Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or the Request Form (**New request** and **Upload Excel** buttons on the page). Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search and filters (including "Not set" status, see *Filters and downloads*), sorting, paging, column choice, and Download Excel (.xlsx) / Download PDF. |
+|  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Download Excel (.xlsx) / Download PDF of the same search. |
 |  | Request detail (opened from a request) | **Edit request** opens the same full Edit dialog as the table; lines can also be edited one at a time. Edit status (Not set / Pending / Completed / Dispatched / Other; new requests start Not set, which counts as open like Pending), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
-| Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters and Excel export (with the same S.No). |
+| Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters, and Download Excel (.xlsx) / Download PDF (with the same S.No). |
 |  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. Each line starts with **Series Name**: choosing a series narrows the colour list, and choosing a colour fills in its series. The stock template has a Series Name column first; a colour that isn't in the series given is flagged in the preview. |
-|  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. |
+|  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. Search, type and date filters. |
 | Sampling MIS & Reports | KPIs & Charts + 4 reports | Five KPIs, four charts and four analytical reports (colour, series, customer, salesperson), all following one set of filters, with Excel and PDF export. See below. |
-| Colour Master | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. |
+| Colour Master | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. Search, series and status filters. |
+
+### Filters and downloads
+
+- **Filters.** Every list with filters (All Requests, Request History, Stock Balance, Stock Transactions, Colour Master and the MIS pages) takes any combination of them. Changes are collected, and a changed box is outlined in amber until it is applied: **Apply Filters** (or Enter in a text box) applies them all together, and **Clear Filters** removes them all (the number shows how many are applied). Sorting and paging apply straight away. On the server-side lists the applied filters are kept in the URL, so a filtered view can be refreshed, bookmarked or shared.
+- **Downloads.** Where a list could be exported, there are now two buttons: **Download Excel (.xlsx)** and **Download PDF**. Both contain exactly the records the applied filters select (all pages, not just the one shown), in the order shown, with the same columns.
+  - **Excel**: column headings on row 1 (frozen, with filter buttons), the same column order as before, every cell ruled, numbers right-aligned with thousands separators, real dates, and an A4 landscape print setup that repeats the heading row on every page.
+  - **PDF**: A4 landscape with the title, the applied filters and totals at the top, the heading row repeated on every page, and page numbers. Column widths follow the content: IDs, dates and numbers are never cut, and long text wraps onto more lines.
 
 ### Request IDs
 
@@ -144,16 +151,22 @@ The standard way for salespersons to send sample requests. **Download Request Fo
   - If anything fails, nothing is changed.
 - Double clicks and resubmits are harmless. Each dispatch carries a unique key, so a repeat returns the first dispatch and deducts nothing.
 - PostgreSQL CHECK constraints back up the application rules: no negative stock, issued ≤ requested, and ledger rows must balance.
-- Availability is **always calculated live** from current stock (Fully available / Partially available / Not available / Issued). It is never stored, so it can't go stale.
+- Availability is **always calculated live** from current stock (Fully available / Partially available / Not available / Issued). It is never stored, so it can't go stale. Pages that show stock refresh it by themselves when any balance changes (see below).
 
 ### Stock availability and alternatives
 
-Shown on the upload preview (straight after the file is read) and on every request detail page, from live stock in the database.
+Shown for every colour line on the upload preview (straight after the file is read), in the expanded lines of **All Requests**, and on every request detail page, from live stock in the database.
 
-- **Exact match** on Colour + Size + Thickness + Finish: stock in hand, quantity requested (or still to issue), shortage, and the status.
-- **Alternatives**: every other size / thickness / finish of the **same colour** with stock above zero, custom specifications included, with the differing fields highlighted. Closest specifications come first. Another colour is never suggested.
-- If the colour has no stock at all, that is said plainly.
-- *On other open requests* shows pieces already asked for on other pending requests. On a request's own page, its own lines are not counted there.
+- Each line says one of:
+  - **Available**, with the quantity in stock: the exact specification covers what is still to issue.
+  - **Partially available**: "9 of 12 in stock · short 3".
+  - **Not Available**: none of the exact specification, but other specifications of the same colour are in stock.
+  - **No Stock Available**: no stock of the colour in any size, thickness or finish.
+  - **Issued**: nothing left to issue.
+- When the exact specification is short (not available or only partly) and the same colour is in stock in other specifications, the line shows the bold, highlighted link **Alternative Samples Available for This**. Clicking it lists every one of them with its available quantity. On All Requests, a request with such lines shows *Alternatives for N lines*, which opens its lines.
+- **Exact match** is on Colour + Size + Thickness + Finish. **Alternatives** are every other size / thickness / finish of the **same colour** (same name, series and code) with stock above zero, custom specifications included, with the differing fields highlighted. Closest specifications come first. Another colour is never suggested.
+- **Refreshes by itself.** These pages check every 15 seconds (and when you come back to the tab) whether any stock balance has changed, here or on another computer, and re-read the stock when it has. Whatever is open, typed or expanded on the page stays as it is.
+- *On other open requests* shows pieces already asked for on other pending requests. On a request's own page, its own lines are not counted there. (All Requests leaves this column out.)
 - In an upload, if several rows ask for the same exact specification and together exceed stock, the panel says so.
 - **Information only.** Nothing is substituted and nothing is deducted. Lines are imported exactly as requested; stock moves only on dispatch.
 
@@ -181,9 +194,9 @@ Shown on the upload preview (straight after the file is read) and on every reque
 
 Sidebar entry **Sampling MIS & Reports**: tabs for *KPIs & Charts* (`/mis`) and the four reports (`/mis/reports/<name>`). Switching tabs keeps the filters. Everything is calculated from the database each time the page loads. Nothing is stored or estimated.
 
-**Filters** (one bar, shared by every MIS page and kept in the URL, so a filtered view can be bookmarked):
+**Filters** (one bar, shared by every MIS page and kept in the URL, so a filtered view can be bookmarked; **Apply Filters** applies the changes together, **Clear Filters** goes back to This Month with no other filter):
 - Period: Today, Yesterday, This Week (Monday–Sunday), This Month (default), Last Month, This Quarter, This Year (calendar quarters and year), All Time, or a Custom Date Range. "Today" is India time.
-- Salesperson and Customer: pick from the list. Names match exactly but regardless of capitalisation, so "ACME KITCHENS" and "Acme Kitchens" are one customer. A name that isn't on the list is refused rather than silently matching nothing.
+- Salesperson and Customer: pick from the list. Names match exactly but regardless of capitalisation, so "ACME KITCHENS" and "Acme Kitchens" are one customer. A name that isn't on the list is refused on Apply rather than silently matching nothing.
 - Series and Colour Name.
 
 **The five KPIs** (pieces, never mixed with request counts):
@@ -214,7 +227,7 @@ So Requested = Issued + Pending + Closed without issue, always.
 | Customer-wise | Customers by demand, open requests, colours, salespersons, first and last request. The name links to that customer's Request History. |
 | Salesperson-wise | Requests by status, customers served, pieces requested and issued, fulfilment. Links to Request History. |
 
-**Exports:** every report has **Excel** and **PDF** buttons. The file contains exactly what the screen shows: the same filters, report option, search and sort, the applied filters written at the top, a totals row, and the counting notes. PDFs are A4 landscape with the header repeated on each page. A report stops at 5,000 rows and says so.
+**Exports:** every report has **Download Excel (.xlsx)** and **Download PDF** buttons. The file contains exactly what the screen shows: the same filters, report option, search and sort, the applied filters written at the top, a totals row, and the counting notes. PDFs are A4 landscape with the header repeated on each page. A report stops at 5,000 rows and says so.
 
 To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options, notes) and one loader in `src/lib/server/mis/reports.ts`. The report screen, its tab and both exports follow automatically.
 
@@ -287,7 +300,8 @@ src/
   lib/domain/            pure business rules: normalisation, dates, colour matching, availability, stock options, row validation,
                          MIS periods and filters (mis.ts), report catalogue (mis-reports.ts), table search/sort/totals (report-table.ts)
   lib/excel/             template builders and parsers (requests, stock, colour master), MIS report workbook
-  lib/pdf/               MIS report PDF
+  lib/pdf/               report and list PDFs (one engine for MIS reports and the list downloads)
+  lib/export/            one table definition → Download Excel (.xlsx) or Download PDF
   lib/server/            database services: colours, inventory, requests, uploads, stock options, history
   lib/server/mis/        MIS queries: shared filter SQL (scope), KPIs and charts (dashboard), reports, export builder
   lib/validation/        Zod schemas shared by forms and server actions

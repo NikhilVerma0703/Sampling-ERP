@@ -104,14 +104,42 @@ export async function parseStockWorkbook(data: Buffer): Promise<{ ok: true; rows
   return { ok: false, error: "No sheet with the columns Colour Name, Size, Thickness, Finish Type and Quantity was found. Use the stock template." };
 }
 
-/** Generic "table to xlsx" used by the exports. */
-export async function tableToXlsx(sheetName: string, columns: { header: string; width?: number; numFmt?: string }[], rows: (string | number | Date | null)[][]) {
+const GRID: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFD0D5DB" } },
+  left: { style: "thin", color: { argb: "FFD0D5DB" } },
+  bottom: { style: "thin", color: { argb: "FFD0D5DB" } },
+  right: { style: "thin", color: { argb: "FFD0D5DB" } },
+};
+
+/**
+ * Generic "table to xlsx" used by the exports: the header on row 1 (frozen,
+ * with filter buttons), then one row per record, every cell ruled, numbers
+ * right-aligned, dates centred, and an A4 landscape print setup.
+ */
+export async function tableToXlsx(
+  sheetName: string,
+  columns: { header: string; width?: number; numFmt?: string; align?: "left" | "center" | "right" }[],
+  rows: (string | number | Date | null)[][],
+) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Sampling ERP";
-  const ws = wb.addWorksheet(sheetName, { views: [{ state: "frozen", ySplit: 1 }] });
+  const ws = wb.addWorksheet(sheetName.slice(0, 31), {
+    views: [{ state: "frozen", ySplit: 1 }],
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:1", margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
+  });
+  ws.headerFooter.oddFooter = `&L${sheetName}&RPage &P of &N`;
   ws.columns = columns.map((c) => ({ header: c.header, width: c.width ?? 16, style: c.numFmt ? { numFmt: c.numFmt } : undefined }));
   rows.forEach((r) => ws.addRow(r));
   header(ws.getRow(1));
+  ws.getRow(1).eachCell((c) => (c.border = GRID));
+  for (let i = 2; i <= rows.length + 1; i++) {
+    const row = ws.getRow(i);
+    columns.forEach((col, ci) => {
+      const cell = row.getCell(ci + 1);
+      cell.border = GRID;
+      cell.alignment = { vertical: "middle", horizontal: col.align ?? "left" };
+    });
+  }
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

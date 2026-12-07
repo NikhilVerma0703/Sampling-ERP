@@ -6,25 +6,35 @@
 // shared and the browser's back button works.
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { Search, UserRound, Users, X } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { UserRound, Users } from "lucide-react";
+import { FilterButtons, UNAPPLIED } from "@/components/ui/ListControls";
 import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, TRANSPORT_MODES, TRANSPORT_MODE_LABEL } from "@/lib/domain/constants";
 import type { HistoryParams } from "@/lib/server/history";
+import { cn } from "@/lib/utils";
 
 type Name = { name: string; requests: number };
 
 export function HistorySearchForm({ initial, customers, salespersons }: { initial: HistoryParams; customers: Name[]; salespersons: Name[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [v, setV] = useState({
+  const applied = {
     customer: initial.customer ?? "",
     salesperson: initial.salesperson ?? "",
     from: initial.from ?? "",
     to: initial.to ?? "",
     status: initial.status ?? "",
     transport: initial.transport ?? "",
-  });
+  };
+  const appliedKey = JSON.stringify(applied);
+  const [v, setV] = useState(applied);
+  // The URL changed (applied, cleared, back button): show what is applied now.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setV(JSON.parse(appliedKey)), [appliedKey]);
   const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
+  const changed = (k: keyof typeof v) => v[k].trim() !== applied[k];
+  const dirty = (Object.keys(v) as (keyof typeof v)[]).some(changed);
+  const active = Object.values(applied).filter(Boolean).length;
 
   const go = (values: typeof v) => {
     const qs = new URLSearchParams(Object.entries(values).filter(([, x]) => x.trim() !== "")).toString();
@@ -35,7 +45,6 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
     setV(empty);
     go(empty);
   };
-  const hasAny = Object.values(v).some((x) => x);
 
   return (
     <form
@@ -51,7 +60,7 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
             <Users className="h-3.5 w-3.5" /> Customer name
           </span>
           <input
-            className="input"
+            className={cn("input", changed("customer") && UNAPPLIED)}
             list="history-customers"
             placeholder="Full or partial name, e.g. acme"
             value={v.customer}
@@ -69,7 +78,7 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
             <UserRound className="h-3.5 w-3.5" /> Salesperson name
           </span>
           <input
-            className="input"
+            className={cn("input", changed("salesperson") && UNAPPLIED)}
             list="history-salespersons"
             placeholder="Full or partial name, e.g. ravi"
             value={v.salesperson}
@@ -86,15 +95,15 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="block">
           <span className="mb-1 block text-xs text-gray-500">Request date from</span>
-          <input type="date" className="input w-auto" value={v.from} onChange={(e) => set({ from: e.target.value })} />
+          <input type="date" className={cn("input w-auto", changed("from") && UNAPPLIED)} value={v.from} onChange={(e) => set({ from: e.target.value })} />
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-gray-500">to</span>
-          <input type="date" className="input w-auto" value={v.to} onChange={(e) => set({ to: e.target.value })} />
+          <input type="date" className={cn("input w-auto", changed("to") && UNAPPLIED)} value={v.to} onChange={(e) => set({ to: e.target.value })} />
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-gray-500">Live status</span>
-          <select className="input w-auto" value={v.status} onChange={(e) => set({ status: e.target.value })}>
+          <select className={cn("input w-auto", changed("status") && UNAPPLIED)} value={v.status} onChange={(e) => set({ status: e.target.value })}>
             <option value="">All statuses</option>
             <option value="NONE">Not set</option>
             {REQUEST_STATUSES.map((s) => (
@@ -106,7 +115,7 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-gray-500">Mode of transport</span>
-          <select className="input w-auto" value={v.transport} onChange={(e) => set({ transport: e.target.value })}>
+          <select className={cn("input w-auto", changed("transport") && UNAPPLIED)} value={v.transport} onChange={(e) => set({ transport: e.target.value })}>
             <option value="">Any transport</option>
             {TRANSPORT_MODES.map((t) => (
               <option key={t} value={t}>
@@ -115,15 +124,8 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
             ))}
           </select>
         </label>
-        <div className="ml-auto flex gap-2">
-          {hasAny && (
-            <button type="button" className="btn-ghost" onClick={clear}>
-              <X className="h-4 w-4" /> Clear
-            </button>
-          )}
-          <button type="submit" className="btn-primary" disabled={pending}>
-            <Search className="h-4 w-4" /> {pending ? "Searching…" : "Search"}
-          </button>
+        <div className="ml-auto">
+          <FilterButtons dirty={dirty} active={active} canClear={active > 0 || dirty} pending={pending} onClear={clear} />
         </div>
       </div>
     </form>

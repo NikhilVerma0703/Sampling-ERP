@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { StockOptionsPanel } from "@/components/stock/StockOptions";
+import { LineStockStatus, StockOptionsPanel } from "@/components/stock/StockOptions";
 import { AvailabilityBadge } from "@/components/ui/basics";
 import { analyseStock, type StockAnalysis, type StockLine } from "@/lib/domain/stock-options";
 import type { RequestItemView } from "@/lib/server/requests";
@@ -12,20 +12,26 @@ type Item = RequestItemView & { otherDemand?: number; otherRequests?: number };
 
 /**
  * Colour lines of one request with requested / issued / remaining / available /
- * shortage. With `stockLines`, every line expands to show the exact spec and
- * all other in-stock specifications of the same colour.
+ * shortage. With `stockLines` (live stock of the request's colours), each line
+ * says Available / Partially available / Not Available / No Stock Available,
+ * and a line the exact spec can't cover shows "Alternative Samples Available
+ * for This" when the same colour is in stock in other specs: clicking it lists
+ * them with their quantities. Nothing is substituted or deducted.
  */
 export function ItemsAvailabilityTable({
   items,
   actions,
   stockLines,
   numberPrefix,
+  hideOpenDemand,
 }: {
   items: Item[];
   /** The request's row number, so lines read 3.1, 3.2 … under request 3. */
   numberPrefix?: string;
   actions?: (item: RequestItemView) => React.ReactNode;
   stockLines?: StockLine[];
+  /** Leave out "On other open requests" in the stock panel (the list can't exclude each request's own lines). */
+  hideOpenDemand?: boolean;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const analyses = useMemo(() => {
@@ -63,7 +69,7 @@ export function ItemsAvailabilityTable({
     <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
       {stockLines && (
         <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-3 py-1.5 text-xs text-gray-500">
-          <span>Expand a line to see every size, thickness and finish of that colour currently in stock.</span>
+          <span>Live stock. Click a line number to see every size, thickness and finish of that colour in stock.</span>
           <button type="button" className="text-brand hover:underline" onClick={() => setOpen(open.size >= items.length ? new Set() : new Set(items.map((i) => i.id)))}>
             {open.size >= items.length ? "Collapse all" : "Show all stock options"}
           </button>
@@ -113,11 +119,6 @@ export function ItemsAvailabilityTable({
                     {i.recordedAs && <div className="text-[11px] font-normal text-amber-700">Recorded as {i.recordedAs}</div>}
                     {i.remarks && <div className="text-xs font-normal text-gray-500">{i.remarks}</div>}
                     {i.sourceRow && <div className="text-[11px] font-normal text-gray-400">Sheet row {i.sourceRow}</div>}
-                    {st && st.alternatives.length > 0 && a.outstanding > 0 && (
-                      <button type="button" onClick={() => toggle(i.id)} className="text-[11px] font-normal text-brand hover:underline">
-                        {st.alternatives.length} other spec{st.alternatives.length === 1 ? "" : "s"} in stock
-                      </button>
-                    )}
                   </td>
                   <td className="td text-xs text-gray-500">
                     {i.seriesName}
@@ -134,9 +135,7 @@ export function ItemsAvailabilityTable({
                     {i.stockAtEntry !== null && <div className="text-[10px] text-gray-400" title="Stock of this exact combination when the line was recorded">{i.stockAtEntry} at entry</div>}
                   </td>
                   <td className={cn("td num", a.shortage > 0 ? "font-semibold text-red-600" : "text-gray-300")}>{a.shortage.toLocaleString("en-IN")}</td>
-                  <td className="td">
-                    <AvailabilityBadge state={a.state} />
-                  </td>
+                  <td className="td">{st ? <LineStockStatus analysis={st} open={isOpen} onToggle={() => toggle(i.id)} /> : <AvailabilityBadge state={a.state} />}</td>
                   {showDemand && <td className="td text-xs text-gray-500">{i.otherDemand ? `${i.otherDemand} pcs on ${i.otherRequests} other open request(s)` : ""}</td>}
                   {actions && <td className="td whitespace-nowrap text-right">{actions(i)}</td>}
                 </tr>
@@ -145,6 +144,7 @@ export function ItemsAvailabilityTable({
                     <td colSpan={cols} className="bg-gray-50/60 px-3 pb-3 pt-0">
                       <StockOptionsPanel
                         analysis={st}
+                        hideOpenDemand={hideOpenDemand}
                         req={{
                           colourName: i.colourName,
                           seriesName: i.seriesName,

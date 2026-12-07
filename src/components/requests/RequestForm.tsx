@@ -7,7 +7,7 @@
 //    several specifications (size / thickness / finish / quantity) — nothing is
 //    shared between colours unless the In-charge explicitly copies it.
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useFieldArray, useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -92,8 +92,14 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
     toast.success(n ? `Filled ${n} empty specification(s). Each one can still be edited on its own.` : "No empty specifications to fill.");
   };
 
+  // A second Save while the first is on its way must not create the request twice.
+  const savingRef = useRef(false);
   const submit = form.handleSubmit(async (values) => {
-    const res = await createRequestAction(values);
+    if (savingRef.current) return;
+    savingRef.current = true;
+    const res = await createRequestAction(values).finally(() => {
+      savingRef.current = false;
+    });
     if (!res.ok) {
       toast.error(res.error);
       for (const [k, m] of Object.entries(res.fieldErrors ?? {})) form.setError(k as never, { message: m });

@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
-import { Boxes, Download } from "lucide-react";
+import { Boxes } from "lucide-react";
 import { SectionTabs } from "@/components/layout/SectionTabs";
 import { StockTable } from "@/components/inventory/StockTable";
+import { StockAutoRefresh } from "@/components/stock/StockAutoRefresh";
 import { PageHeader, StatCard } from "@/components/ui/basics";
+import { ExportButtons } from "@/components/ui/ExportButtons";
 import { listSeries } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { listStock, type StockListParams } from "@/lib/server/inventory";
 import { listSpecOptions } from "@/lib/server/specs";
+import { stockVersion } from "@/lib/server/stock-version";
 import { intParam, param } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Stock Balance" };
@@ -26,6 +29,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     page: intParam(sp, "page", 1),
     pageSize: intParam(sp, "pageSize", 25),
   };
+  const version = await stockVersion();
   const [data, series, specs, totals] = await Promise.all([
     listStock(params),
     listSeries(),
@@ -42,12 +46,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         title="Stock Balance"
         description="One balance per Series + Code + Colour + Size + Thickness + Finish, listed series by series, colour by colour and size by size. Open demand = pieces still to issue on open requests (Live Status not set, Pending or Other)."
         actions={
-          <a href={`/api/export/inventory?${exportQs}`} className="btn-secondary">
-            <Download className="h-4 w-4" /> Export Excel
-          </a>
+          <ExportButtons href={`/api/export/inventory?${exportQs}`} />
         }
       />
       <SectionTabs section="inventory" />
+      <StockAutoRefresh version={version} />
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <StatCard label="Total pieces in stock" value={(totals._sum.quantity ?? 0).toLocaleString("en-IN")} icon={<Boxes className="h-5 w-5" />} />
         <StatCard label="Stock combinations" value={totals._count._all.toLocaleString("en-IN")} hint="colour + size + thickness + finish" />

@@ -4,9 +4,9 @@
 // salesperson asked for and every other specification of the SAME colour that
 // is in stock. Information only — nothing is substituted or deducted here.
 
-import { AlertTriangle, ChevronDown, ChevronRight, Info, PackageX } from "lucide-react";
-import { AvailabilityBadge, Badge } from "@/components/ui/basics";
-import type { SpecField, StockAnalysis, StockOption } from "@/lib/domain/stock-options";
+import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Info, Layers, PackageX } from "lucide-react";
+import { Badge } from "@/components/ui/basics";
+import { VERDICT_LABEL, type SpecField, type StockAnalysis, type StockOption, type StockVerdict } from "@/lib/domain/stock-options";
 import { cn } from "@/lib/utils";
 
 const n = (x: number) => x.toLocaleString("en-IN");
@@ -22,33 +22,86 @@ export type StockRequirement = {
   issued?: number;
 };
 
-/** Compact one-line status + toggle, shown on every request line. */
-export function StockChip({ analysis, open, onToggle, loading }: { analysis: StockAnalysis; open: boolean; onToggle: () => void; loading?: boolean }) {
-  const a = analysis;
+const VERDICT_TONE: Record<StockVerdict, "green" | "amber" | "red" | "blue"> = {
+  AVAILABLE: "green",
+  PARTIAL: "amber",
+  NOT_AVAILABLE: "red",
+  NO_STOCK: "red",
+  ISSUED: "blue",
+};
+
+/** Available · Partially available · Not Available · No Stock Available · Issued. */
+export function StockVerdictBadge({ verdict, className }: { verdict: StockVerdict; className?: string }) {
+  const dot = { AVAILABLE: "bg-emerald-500", PARTIAL: "bg-amber-500", NOT_AVAILABLE: "bg-red-500", NO_STOCK: "", ISSUED: "bg-sky-500" }[verdict];
+  return (
+    <Badge tone={VERDICT_TONE[verdict]} className={cn("whitespace-nowrap", verdict === "NO_STOCK" && "font-semibold", className)}>
+      {verdict === "NO_STOCK" ? <PackageX className="h-3 w-3" /> : <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />}
+      {VERDICT_LABEL[verdict]}
+    </Badge>
+  );
+}
+
+/** The highlighted, clickable hint shown when the exact spec is short but the same colour is in stock in other specs. */
+export function AlternativesLink({ open, onClick, count, className }: { open: boolean; onClick: () => void; count: number; className?: string }) {
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={onClick}
       aria-expanded={open}
-      className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1 py-0.5 text-left text-xs hover:bg-gray-100"
+      title={`${count} other specification${count === 1 ? "" : "s"} of this colour in stock. Click to ${open ? "hide" : "see"} them.`}
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-inset ring-amber-300 transition hover:bg-amber-100",
+        className,
+      )}
     >
-      {open ? <ChevronDown className="h-3.5 w-3.5 text-gray-400" /> : <ChevronRight className="h-3.5 w-3.5 text-gray-400" />}
-      <AvailabilityBadge state={a.state} />
+      <Layers className="h-3 w-3" />
+      Alternative Samples Available for This
+      {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+    </button>
+  );
+}
+
+/** "22 in stock" / "9 of 12 in stock · short 3": the exact specification against what is still to issue. */
+export function stockQtyText(a: StockAnalysis): string | null {
+  if (a.verdict === "ISSUED") return null;
+  if (a.verdict === "AVAILABLE") return `${n(a.available)} in stock`;
+  return `${n(a.available)} of ${n(a.outstanding)} in stock · short ${n(a.shortage)}`;
+}
+
+/** A request line's stock: verdict, exact quantity, and the alternatives hint when it applies. */
+export function LineStockStatus({ analysis: a, open, onToggle }: { analysis: StockAnalysis; open: boolean; onToggle: () => void }) {
+  const qty = stockQtyText(a);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StockVerdictBadge verdict={a.verdict} />
+      {qty && <span className={cn("whitespace-nowrap text-[11px] tabular-nums", a.shortage > 0 ? "font-medium text-red-600" : "text-gray-500")}>{qty}</span>}
+      {a.showAlternatives && <AlternativesLink open={open} onClick={onToggle} count={a.alternatives.length} />}
+    </div>
+  );
+}
+
+/** Compact one-line status + toggle, shown on every row of the upload preview. */
+export function StockChip({ analysis, open, onToggle, loading }: { analysis: StockAnalysis; open: boolean; onToggle: () => void; loading?: boolean }) {
+  const a = analysis;
+  return (
+    <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <StockVerdictBadge verdict={a.verdict} />
       {a.state !== "ISSUED" && (
         <span className="tabular-nums text-gray-600">
           {n(a.available)} in stock for {n(a.outstanding)} requested{a.shortage > 0 && <span className="font-semibold text-red-600"> · short {n(a.shortage)}</span>}
         </span>
       )}
-      <span className={cn("font-medium", a.alternatives.length ? "text-brand" : "text-gray-400")}>
-        {loading
-          ? "checking stock…"
-          : !a.colourHasStock
-            ? "no stock of this colour"
-            : a.alternatives.length
-              ? `${a.alternatives.length} other spec${a.alternatives.length === 1 ? "" : "s"} in stock`
-              : "no other specs in stock"}
-      </span>
-    </button>
+      {loading ? (
+        <span className="text-gray-400">checking stock…</span>
+      ) : a.showAlternatives ? (
+        <AlternativesLink open={open} onClick={onToggle} count={a.alternatives.length} />
+      ) : (
+        <button type="button" onClick={onToggle} aria-expanded={open} className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700">
+          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          Stock details
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -57,12 +110,15 @@ export function StockOptionsPanel({
   req,
   analysis: a,
   fileDemand,
+  hideOpenDemand,
   className,
 }: {
   req: StockRequirement;
   analysis: StockAnalysis;
   /** Same exact combination requested on several rows of the uploaded file. */
   fileDemand?: { qty: number; rows: number };
+  /** Leave out "On other open requests" (when it can't exclude this request's own lines). */
+  hideOpenDemand?: boolean;
   className?: string;
 }) {
   const label = `${req.colourName} · ${req.seriesName}${req.colourCode ? ` ${req.colourCode}` : ""}`;
@@ -85,7 +141,7 @@ export function StockOptionsPanel({
             {label} — {n(req.requested)} pcs of {req.size} · {req.thickness} · {req.finish}
           </div>
         </div>
-        <AvailabilityBadge state={a.state} />
+        <StockVerdictBadge verdict={a.verdict} />
       </div>
 
       <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -100,7 +156,7 @@ export function StockOptionsPanel({
           This file asks for {n(fileDemand.qty)} pcs of this exact specification across {fileDemand.rows} rows; stock covers {n(a.exact?.quantity ?? 0)}.
         </Note>
       )}
-      {a.exact && a.exact.openDemand > 0 && (
+      {!hideOpenDemand && a.exact && a.exact.openDemand > 0 && (
         <Note tone="gray" icon={<Info className="h-3.5 w-3.5" />}>
           {n(a.exact.openDemand)} pcs of this specification are also on other open requests.
         </Note>
@@ -109,10 +165,17 @@ export function StockOptionsPanel({
       {!a.colourHasStock ? (
         <div className="mt-3 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
           <PackageX className="h-4 w-4 shrink-0" />
-          No stock of {req.colourName} in any size, thickness or finish.
+          No Stock Available: no stock of {req.colourName} in any size, thickness or finish.
         </div>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-md border border-gray-200 bg-white">
+        <>
+        {a.showAlternatives && (
+          <div className="mt-3 flex items-center gap-1.5 text-xs font-bold text-amber-800">
+            <Layers className="h-3.5 w-3.5" />
+            Alternative samples of {req.colourName} in stock: {a.alternatives.length} specification{a.alternatives.length === 1 ? "" : "s"}, {n(a.alternatives.reduce((s, o) => s + o.quantity, 0))} pcs
+          </div>
+        )}
+        <div className={cn("overflow-x-auto rounded-md border border-gray-200 bg-white", a.showAlternatives ? "mt-1.5" : "mt-3")}>
           <table className="min-w-full text-xs">
             <thead className="bg-gray-50 text-gray-500">
               <tr>
@@ -122,20 +185,23 @@ export function StockOptionsPanel({
                 <th className="px-2.5 py-1.5 text-left font-semibold">Thickness</th>
                 <th className="px-2.5 py-1.5 text-left font-semibold">Finish</th>
                 <th className="px-2.5 py-1.5 text-right font-semibold">Available stock</th>
-                <th className="px-2.5 py-1.5 text-right font-semibold" title="Un-issued pieces of the same specification on other open (not set / Pending / Other) requests">
-                  On other open requests
-                </th>
+                {!hideOpenDemand && (
+                  <th className="px-2.5 py-1.5 text-right font-semibold" title="Un-issued pieces of the same specification on other open (not set / Pending / Other) requests">
+                    On other open requests
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              <OptionRow o={requestedRow} colour={req.colourName} exact missing={!a.exact} />
+              <OptionRow o={requestedRow} colour={req.colourName} exact missing={!a.exact} demand={!hideOpenDemand} />
               {a.alternatives.map((o) => (
-                <OptionRow key={o.stockItemId} o={o} colour={req.colourName} />
+                <OptionRow key={o.stockItemId} o={o} colour={req.colourName} demand={!hideOpenDemand} />
               ))}
             </tbody>
           </table>
           {a.alternatives.length === 0 && <div className="border-t border-gray-100 px-2.5 py-1.5 text-xs text-gray-500">No other specification of this colour is in stock.</div>}
         </div>
+        </>
       )}
       <p className="mt-2 text-[11px] text-gray-400">
         For information only: alternatives are never substituted automatically and nothing is deducted. Stock moves only when you record a dispatch.
@@ -144,7 +210,7 @@ export function StockOptionsPanel({
   );
 }
 
-function OptionRow({ o, colour, exact, missing }: { o: StockOption; colour: string; exact?: boolean; missing?: boolean }) {
+function OptionRow({ o, colour, exact, missing, demand = true }: { o: StockOption; colour: string; exact?: boolean; missing?: boolean; demand?: boolean }) {
   const d = (f: SpecField) => (o.differs.includes(f) ? "bg-amber-50 font-semibold text-amber-800" : "");
   return (
     <tr className={exact ? (missing ? "bg-red-50/60" : "bg-emerald-50/60") : ""}>
@@ -154,7 +220,7 @@ function OptionRow({ o, colour, exact, missing }: { o: StockOption; colour: stri
       <td className={cn("px-2.5 py-1.5", d("thickness"))}>{o.thickness.value}</td>
       <td className={cn("px-2.5 py-1.5", d("finish"))}>{o.finish.value}</td>
       <td className={cn("px-2.5 py-1.5 text-right tabular-nums font-semibold", missing ? "text-red-600" : "text-gray-900")}>{missing ? "0 — not in stock" : n(o.quantity)}</td>
-      <td className="px-2.5 py-1.5 text-right tabular-nums text-gray-500">{o.openDemand ? n(o.openDemand) : "—"}</td>
+      {demand && <td className="px-2.5 py-1.5 text-right tabular-nums text-gray-500">{o.openDemand ? n(o.openDemand) : "—"}</td>}
     </tr>
   );
 }

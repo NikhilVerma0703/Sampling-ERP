@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { RequestDetailView, type DetailProps } from "@/components/requests/RequestDetailView";
+import { StockAutoRefresh } from "@/components/stock/StockAutoRefresh";
 import { PageHeader } from "@/components/ui/basics";
 import { dbDateToIso } from "@/lib/domain/dates";
 import { transportSummary } from "@/lib/domain/transport";
 import { listColours } from "@/lib/server/colours";
 import { specLists } from "@/lib/server/lookups";
 import { getRequestDetail } from "@/lib/server/requests";
+import { stockVersion } from "@/lib/server/stock-version";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function RequestDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const version = await stockVersion();
   const [r, colours, specs] = await Promise.all([getRequestDetail(id), listColours(), specLists()]);
   if (!r) notFound();
 
@@ -56,6 +59,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   return (
     <>
       <PageHeader title={`${r.requestNo} — ${r.customerName}`} breadcrumb={[{ href: "/requests", label: "Request Management" }]} description={`Salesperson ${r.salesperson}`} />
+      <StockAutoRefresh version={version} />
       <RequestDetailView request={request} colours={colours} specs={specs} />
     </>
   );

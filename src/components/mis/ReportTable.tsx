@@ -64,11 +64,11 @@ export function ReportTable({ columns, rows, defaultSort, exportHref, title }: {
           {q ? `${shown.length.toLocaleString("en-IN")} of ${rows.length.toLocaleString("en-IN")}` : rows.length.toLocaleString("en-IN")} row{shown.length === 1 ? "" : "s"}
         </span>
         <div className="ml-auto flex gap-2">
-          <a href={exportUrl("xlsx")} className="btn-secondary btn-sm" title="Excel file of this view: filters, search and sort">
-            <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+          <a href={exportUrl("xlsx")} download className="btn-secondary btn-sm" title="Excel file of this view: filters, search and sort">
+            <FileSpreadsheet className="h-3.5 w-3.5" /> Download Excel (.xlsx)
           </a>
-          <a href={exportUrl("pdf")} target="_blank" rel="noopener" className="btn-secondary btn-sm" title="PDF of this view: filters, search and sort">
-            <FileText className="h-3.5 w-3.5" /> PDF
+          <a href={exportUrl("pdf")} download className="btn-secondary btn-sm" title="Print-ready PDF of this view: filters, search and sort">
+            <FileText className="h-3.5 w-3.5" /> Download PDF
           </a>
         </div>
       </div>

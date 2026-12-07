@@ -1,9 +1,11 @@
 // Stock Balance against real PostgreSQL: catalogue order (Series → Colour → Size →
 // Thickness → Finish) with numbering that runs across pages, under every filter.
 import ExcelJS from "exceljs";
+import { PDFDocument } from "pdf-lib";
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { GET as exportStock } from "@/app/api/export/inventory/route";
+import { GET as exportRequests } from "@/app/api/export/requests/route";
 import { groupNumber } from "@/lib/domain/stock-groups";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
 import { createColour } from "@/lib/server/colours";
@@ -153,5 +155,52 @@ describe("Stock Balance order and numbering", () => {
       "2.1.3 Alabaster 7×3.5",
       "2.1.4 Alabaster 10×10",
     ]);
+  });
+});
+
+describe("Download Excel (.xlsx) / Download PDF", () => {
+  const xlsxRows = async (res: Response) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await res.arrayBuffer());
+    const ws = wb.worksheets[0];
+    const rows: unknown[][] = [];
+    ws.eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+    return { ws, header: rows[0], rows: rows.slice(1) };
+  };
+
+  it("Stock Balance: only the filtered records, ruled and aligned, in both formats", async () => {
+    const { ws, header, rows } = await xlsxRows(await exportStock(new NextRequest(`http://localhost/api/export/inventory?seriesId=${nebula}`)));
+    expect(header.slice(0, 4)).toEqual(["S.No", "Series", "Colour Code", "Colour Name"]);
+    expect(rows.map((r) => `${r[0]} ${r[3]} ${r[5]}`)).toEqual(["1.1.1 Alabaster 5×10", "1.1.2 Alabaster 8×12", "1.1.3 Alabaster 7×3.5", "1.1.4 Alabaster 10×10"]);
+    expect(ws.getRow(2).getCell(1).border?.top?.style).toBe("thin");
+    expect(ws.getRow(2).getCell(9).alignment?.horizontal).toBe("right");
+    expect(ws.pageSetup.orientation).toBe("landscape");
+
+    const res = await exportStock(new NextRequest(`http://localhost/api/export/inventory?seriesId=${nebula}&format=pdf`));
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="Stock-Balance-\d{4}-\d{2}-\d{2}\.pdf"$/);
+    const pdf = await PDFDocument.load(await res.arrayBuffer());
+    expect(pdf.getTitle()).toBe("Stock Balance");
+    expect(pdf.getPageCount()).toBe(1);
+  });
+
+  it("Requests: only the filtered requests' lines, in both formats", async () => {
+    const echo = await prisma.colour.findFirstOrThrow({ where: { code: "1001" } });
+    await createRequest({
+      requestDate: "2026-11-06",
+      customerName: "Lotus Interiors",
+      salesperson: "Ravi",
+      source: "FORM",
+      lines: [{ colourId: echo.id, size: spec(normaliseSize("5x10")), thickness: spec(normaliseThickness("20mm")), finish: spec(normaliseFinish("Polish")), quantity: 3 }],
+    });
+    const all = await xlsxRows(await exportRequests(new NextRequest("http://localhost/api/export/requests")));
+    expect(all.rows.map((r) => r[3])).toEqual(["Ravi", "Meera"]);
+
+    const meera = await xlsxRows(await exportRequests(new NextRequest("http://localhost/api/export/requests?salesperson=Meera")));
+    expect(meera.rows.map((r) => [r[2], r[3], r[11]])).toEqual([["Stone Co", "Meera", 12]]);
+
+    const res = await exportRequests(new NextRequest("http://localhost/api/export/requests?salesperson=Meera&format=pdf"));
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect((await PDFDocument.load(await res.arrayBuffer())).getTitle()).toBe("Sample Requests");
   });
 });

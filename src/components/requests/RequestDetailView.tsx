@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { FileText, PackageCheck, Pencil, Plus, Trash2 } from "lucide-react";
 import { addItemsAction, deleteItemAction, updateItemAction } from "@/app/actions/requests";
@@ -58,15 +58,22 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
   const [lineEdit, setLineEdit] = useState<{ item: RequestItemView | null; form: LineForm } | null>(null);
   const [lineDelete, setLineDelete] = useState<RequestItemView | null>(null);
   const [busy, setBusy] = useState(false);
+  // A second click before the button re-renders as disabled is ignored: adding a line twice would duplicate it.
+  const busyRef = useRef(false);
   const canDispatch = r.items.some((i) => i.availability.outstanding > 0 && i.availability.available > 0);
 
   const saveLine = async () => {
     if (!lineEdit) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     const f = lineEdit.form;
     setBusy(true);
-    const res = lineEdit.item
-      ? await updateItemAction(lineEdit.item.id, { ...f, quantity: f.quantity })
-      : await addItemsAction({ requestId: r.id, lines: [{ ...f, quantity: f.quantity }] });
+    const res = await (lineEdit.item
+      ? updateItemAction(lineEdit.item.id, { ...f, quantity: f.quantity })
+      : addItemsAction({ requestId: r.id, lines: [{ ...f, quantity: f.quantity }] })
+    ).finally(() => {
+      busyRef.current = false;
+    });
     setBusy(false);
     if (!res.ok) {
       const fe = res.fieldErrors ? Object.values(res.fieldErrors)[0] : null;
@@ -77,9 +84,12 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
   };
 
   const removeLine = async () => {
-    if (!lineDelete) return;
+    if (!lineDelete || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const res = await deleteItemAction(lineDelete.id);
+    const res = await deleteItemAction(lineDelete.id).finally(() => {
+      busyRef.current = false;
+    });
     setBusy(false);
     setLineDelete(null);
     if (!res.ok) return toast.error(res.error);

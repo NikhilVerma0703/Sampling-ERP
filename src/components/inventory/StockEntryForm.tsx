@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -36,6 +36,10 @@ export function StockEntryForm({
   const [colours, setColours] = useState(initial);
   const [addFor, setAddFor] = useState<{ index: number; name: string; seriesId?: string } | null>(null);
   const [confirming, setConfirming] = useState<StockEntryFormInput | null>(null);
+  // The save runs from the confirm dialog (not the form submit), so it needs its own busy flag:
+  // a second click while the first save is on its way must not post the entry twice.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const form = useForm<StockEntryFormInput>({
     resolver: zodResolver(stockEntrySchema),
     defaultValues: { kind: "RECEIPT", entryDate: today, reference: "", remarks: "", lines: [blankLine()] },
@@ -46,7 +50,13 @@ export function StockEntryForm({
   const e = form.formState.errors;
 
   const save = async (values: StockEntryFormInput) => {
-    const res = await createStockEntryAction(values);
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    const res = await createStockEntryAction(values).finally(() => {
+      savingRef.current = false;
+      setSaving(false);
+    });
     setConfirming(null);
     if (!res.ok) {
       toast.error(res.error);
@@ -209,9 +219,9 @@ export function StockEntryForm({
 
       <ConfirmDialog
         open={!!confirming}
-        onClose={() => setConfirming(null)}
+        onClose={() => !saving && setConfirming(null)}
         onConfirm={() => confirming && save(confirming)}
-        busy={form.formState.isSubmitting}
+        busy={saving}
         title="Save stock entry?"
         confirmLabel="Save entry"
         message={

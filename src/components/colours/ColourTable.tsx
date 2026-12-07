@@ -11,9 +11,13 @@ import { Badge, Field } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { Modal } from "@/components/ui/Modal";
 import { colourEditSchema } from "@/lib/validation/schemas";
+import { FilterButtons, UNAPPLIED } from "@/components/ui/ListControls";
+import { cn } from "@/lib/utils";
 import { AddColourDialog } from "./AddColourDialog";
 import { filterColours } from "./colour-search";
 import type { z } from "zod";
+
+const NO_FILTERS = { q: "", series: "", status: "" };
 
 export type ColourRow = {
   id: string;
@@ -30,9 +34,13 @@ export type ColourRow = {
 
 export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id: string; name: string }[] }) {
   const router = useRouter();
-  const [q, setQ] = useState("");
-  const [seriesFilter, setSeriesFilter] = useState("");
-  const [status, setStatus] = useState("");
+  // Filters are collected in `draft` and take effect on Apply Filters (or Enter).
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
+  const { q, series: seriesFilter, status } = applied;
+  const changed = (k: keyof typeof NO_FILTERS) => draft[k].trim() !== applied[k];
+  const filtersDirty = (Object.keys(NO_FILTERS) as (keyof typeof NO_FILTERS)[]).some(changed);
+  const filtersActive = Object.values(applied).filter(Boolean).length;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ColourRow | null>(null);
 
@@ -77,21 +85,39 @@ export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id:
         getRowId={(r) => r.id}
         toolbar={
           <>
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input className="input pl-8" placeholder="Search name, code, series…" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <select className="input w-auto" value={seriesFilter} onChange={(e) => setSeriesFilter(e.target.value)}>
-              <option value="">All series</option>
-              {series.map((s) => (
-                <option key={s.id}>{s.name}</option>
-              ))}
-            </select>
-            <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Any status</option>
-              <option value="ACTIVE">Active</option>
-              <option value="DISCONTINUED">Discontinued</option>
-            </select>
+            <form
+              className="contents"
+              aria-label="Filters"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setApplied({ q: draft.q.trim(), series: draft.series, status: draft.status });
+              }}
+            >
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input className={cn("input pl-8", changed("q") && UNAPPLIED)} placeholder="Search name, code, series…" value={draft.q} onChange={(e) => setDraft((d) => ({ ...d, q: e.target.value }))} />
+              </div>
+              <select className={cn("input w-auto", changed("series") && UNAPPLIED)} value={draft.series} onChange={(e) => setDraft((d) => ({ ...d, series: e.target.value }))}>
+                <option value="">All series</option>
+                {series.map((s) => (
+                  <option key={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <select className={cn("input w-auto", changed("status") && UNAPPLIED)} value={draft.status} onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}>
+                <option value="">Any status</option>
+                <option value="ACTIVE">Active</option>
+                <option value="DISCONTINUED">Discontinued</option>
+              </select>
+              <FilterButtons
+                dirty={filtersDirty}
+                active={filtersActive}
+                canClear={filtersActive > 0 || filtersDirty}
+                onClear={() => {
+                  setDraft(NO_FILTERS);
+                  setApplied(NO_FILTERS);
+                }}
+              />
+            </form>
             <span className="text-xs text-gray-500">{data.length} of {rows.length}</span>
             <button type="button" className="btn-primary btn-sm ml-auto" onClick={() => setAdding(true)}>
               <Plus className="h-3.5 w-3.5" /> Add New Colour

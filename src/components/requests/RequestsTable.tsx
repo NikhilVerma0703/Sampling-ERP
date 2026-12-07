@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, MessageSquareText, Pencil, Trash2, Truck } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, Layers, MessageSquareText, Pencil, Trash2, Truck } from "lucide-react";
 import { patchRequestAction, requestEditOptionsAction } from "@/app/actions/requests";
 import { AvailabilityBadge, Badge, StatusBadge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { ClearFilters, DateFilter, FilterSelect, Pagination, SearchBox, SortHeader } from "@/components/ui/ListControls";
+import { DateFilter, FilterForm, FilterSelect, Pagination, SearchBox, SortHeader } from "@/components/ui/ListControls";
 import { Modal } from "@/components/ui/Modal";
 import { REQUEST_STATUSES, REQUEST_STATUS_LABEL, STATUS_NOT_SET, TRANSPORT_MODES, TRANSPORT_MODE_LABEL, type RequestStatusName } from "@/lib/domain/constants";
 import { formatDateTime, formatDay } from "@/lib/domain/dates";
+import { analyseStock, type StockLine } from "@/lib/domain/stock-options";
 import type { RequestListRow } from "@/lib/server/requests";
 import { DeleteRequestDialog, type DeletableRequest } from "./DeleteRequestDialog";
 import { EditRequestDialog, type EditableRequest, type EditOptions } from "./EditRequestDialog";
@@ -52,7 +53,22 @@ const toDeletable = (r: RequestListRow): DeletableRequest => ({
 const W_EXPAND = 40;
 const W_SNO = 52;
 
-export function RequestsTable({ rows, total, page, pageSize, salespersons }: { rows: RequestListRow[]; total: number; page: number; pageSize: number; salespersons: string[] }) {
+export function RequestsTable({
+  rows,
+  total,
+  page,
+  pageSize,
+  salespersons,
+  stockLines,
+}: {
+  rows: RequestListRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  salespersons: string[];
+  /** Live stock of every specification of the colours on this page. */
+  stockLines: StockLine[];
+}) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const [editRow, setEditRow] = useState<RequestListRow | null>(null);
@@ -80,6 +96,29 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
     toast.success(res.message);
     return true;
   };
+
+  // Per request: lines whose exact spec is short while the same colour is in stock in other specs.
+  const alternativesFor = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of rows) {
+      const n = r.items.filter(
+        (i) =>
+          analyseStock(
+            {
+              colourId: i.colourId,
+              size: { value: i.size, key: i.sizeKey },
+              thickness: { value: i.thickness, key: i.thicknessKey },
+              finish: { value: i.finish, key: i.finishKey },
+              quantity: i.availability.requested,
+              issued: i.availability.issued,
+            },
+            stockLines,
+          ).showAlternatives,
+      ).length;
+      if (n) map.set(r.id, n);
+    }
+    return map;
+  }, [rows, stockLines]);
 
   // Row number across pages; each request's colour lines are numbered under it (3.1, 3.2 …).
   const sno = (index: number) => (page - 1) * pageSize + index + 1;
@@ -193,6 +232,16 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
           <div className="space-y-0.5 whitespace-nowrap">
             <AvailabilityBadge state={s.state} />
             {s.shortage > 0 && <div className="text-xs font-medium text-red-600">Short {s.shortage.toLocaleString("en-IN")} pcs</div>}
+            {alternativesFor.get(row.original.id) && (
+              <button
+                type="button"
+                onClick={() => row.toggleExpanded(true)}
+                className="inline-flex items-center gap-1 rounded bg-amber-50 px-1 text-[11px] font-bold text-amber-800 ring-1 ring-inset ring-amber-300 hover:bg-amber-100"
+                title="Same-colour alternatives are in stock for short lines. Click to see the lines."
+              >
+                <Layers className="h-3 w-3" /> Alternatives for {plural(alternativesFor.get(row.original.id)!, "line")}
+              </button>
+            )}
           </div>
         );
       },
@@ -336,7 +385,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
         getRowId={(r) => r.id}
         renderSubRow={(row) => (
           <div className="space-y-2">
-            <ItemsAvailabilityTable items={row.original.items} numberPrefix={String(sno(row.index))} />
+            <ItemsAvailabilityTable items={row.original.items} numberPrefix={String(sno(row.index))} stockLines={stockLines} hideOpenDemand />
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row.original)}>
                 <Pencil className="h-3.5 w-3.5" /> Edit request
@@ -348,7 +397,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
           </div>
         )}
         toolbar={
-          <>
+          <FilterForm keys={["q", "status", "availability", "transport", "salesperson", "source", "from", "to"]} clearAlso={["sort", "dir"]}>
             <SearchBox placeholder="Request ID, customer, salesperson, colour, tracking…" className="sm:w-80" />
             <FilterSelect paramKey="status" placeholder="All statuses" options={[{ value: STATUS_NOT_SET, label: "Not set" }, ...REQUEST_STATUSES.map((s) => ({ value: s, label: REQUEST_STATUS_LABEL[s] }))]} />
             <FilterSelect
@@ -367,8 +416,7 @@ export function RequestsTable({ rows, total, page, pageSize, salespersons }: { r
             <FilterSelect paramKey="source" placeholder="Any source" options={[{ value: "UPLOAD", label: "Excel upload" }, { value: "FORM", label: "Form" }]} />
             <DateFilter paramKey="from" label="From" />
             <DateFilter paramKey="to" label="To" />
-            <ClearFilters keys={["q", "status", "availability", "transport", "salesperson", "source", "from", "to", "sort", "dir"]} />
-          </>
+          </FilterForm>
         }
         footer={<Pagination page={page} pageSize={pageSize} total={total} />}
         empty={

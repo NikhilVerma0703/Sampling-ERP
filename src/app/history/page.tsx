@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Download, History as HistoryIcon, Truck } from "lucide-react";
+import { ArrowRight, History as HistoryIcon, Truck } from "lucide-react";
 import { HistorySearchForm } from "@/components/history/HistorySearchForm";
 import { SectionTabs } from "@/components/layout/SectionTabs";
 import { Badge, EmptyState, PageHeader, StatusBadge } from "@/components/ui/basics";
+import { ExportButtons } from "@/components/ui/ExportButtons";
 import { Pagination } from "@/components/ui/ListControls";
 import { formatDay } from "@/lib/domain/dates";
 import { transportSummary } from "@/lib/domain/transport";
@@ -31,9 +32,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         description="Find every sample request ever recorded by customer or salesperson — pending, completed and dispatched — with each colour line, what was issued and how it was sent."
         actions={
           data.total > 0 ? (
-            <a href={`/api/export/history${qs ? `?${qs}` : ""}`} className="btn-secondary">
-              <Download className="h-4 w-4" /> Export Excel
-            </a>
+            <ExportButtons href={`/api/export/history${qs ? `?${qs}` : ""}`} />
           ) : null
         }
       />

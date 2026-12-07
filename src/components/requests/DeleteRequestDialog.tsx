@@ -4,7 +4,7 @@
 // already issued from stock, the In-charge must say what happens to that stock
 // (they know whether the samples actually left), so nothing is guessed.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, PackageCheck, Undo2 } from "lucide-react";
 import { deleteRequestAction } from "@/app/actions/requests";
@@ -16,13 +16,17 @@ export type DeletableRequest = { id: string; requestNo: string; customerName: st
 export function DeleteRequestDialog({ request: r, onClose, onDeleted }: { request: DeletableRequest; onClose: () => void; onDeleted?: () => void }) {
   const [stock, setStock] = useState<"KEEP" | "RETURN" | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const issued = r.issued > 0;
   const pcs = (n: number) => `${n.toLocaleString("en-IN")} pc${n === 1 ? "" : "s"}`;
 
   const confirm = async () => {
-    if (issued && !stock) return;
+    if ((issued && !stock) || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const res = await deleteRequestAction(r.id, issued ? stock! : undefined);
+    const res = await deleteRequestAction(r.id, issued ? stock! : undefined).finally(() => {
+      busyRef.current = false;
+    });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(res.message ?? "Request deleted");

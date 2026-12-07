@@ -263,7 +263,7 @@ function toItemView(
   };
 }
 
-export async function listRequests(params: RequestListParams) {
+export async function listRequests(params: RequestListParams, opts: { stock?: boolean } = {}) {
   const pageSize = Math.min(Math.max(params.pageSize ?? 25, 10), 100);
   const page = Math.max(params.page ?? 1, 1);
   const and: Prisma.SampleRequestWhereInput[] = [];
@@ -346,7 +346,9 @@ export async function listRequests(params: RequestListParams) {
     count = rows.length;
     rows = rows.slice((page - 1) * pageSize, page * pageSize);
   }
-  return { rows, total: count, page, pageSize };
+  // Live stock of every specification of the colours on this page: each line's verdict and its same-colour alternatives.
+  const stockLines = opts.stock === false ? [] : await colourStockLines(rows.flatMap((r) => r.items.map((i) => i.colourId)));
+  return { rows, total: count, page, pageSize, stockLines, stockCheckedAt: new Date().toISOString() };
 }
 
 export type RequestListRow = Awaited<ReturnType<typeof listRequests>>["rows"][number];
@@ -444,8 +446,20 @@ async function applyRequestFields(tx: Tx, before: SampleRequest, u: RequestUpdat
   return true;
 }
 
+/**
+ * Locks one request for the rest of the transaction. Every transaction that
+ * changes a request, its lines or its dispatches takes this lock FIRST, so they
+ * run one after another for the same request (always in the same lock order, so
+ * they can't deadlock). That keeps a line from changing colour / spec while a
+ * dispatch for it is being recorded, and the other way round.
+ */
+async function lockRequest(tx: Tx, requestId: string) {
+  await tx.$queryRaw`SELECT id FROM sample_requests WHERE id = ${requestId} FOR UPDATE`;
+}
+
 export async function updateRequest(id: string, u: RequestUpdate) {
   return prisma.$transaction(async (tx) => {
+    await lockRequest(tx, id);
     const before = await tx.sampleRequest.findUnique({ where: { id } });
     if (!before) throw new BusinessError("Request not found");
     return { changed: await applyRequestFields(tx, before, u) };
@@ -483,8 +497,8 @@ export type RequestEdit = RequestUpdate & {
 export async function editRequest(id: string, e: RequestEdit) {
   return prisma.$transaction(
     async (tx) => {
-      // Lock the request's lines first: a dispatch recorded at the same moment waits for this save, and we read settled issued quantities.
-      await tx.$queryRaw`SELECT id FROM request_items WHERE request_id = ${id} FOR UPDATE`;
+      // Lock the request first: a dispatch recorded at the same moment waits for this save, and we read settled issued quantities.
+      await lockRequest(tx, id);
       const before = await tx.sampleRequest.findUnique({ where: { id }, include: { items: { include: itemInclude, orderBy: { lineNo: "asc" } } } });
       if (!before) throw new BusinessError("Request not found");
       const known = new Set(e.knownLineIds);
@@ -624,6 +638,10 @@ export type ItemEdit = { colourId: string; size: string; thickness: string; fini
  */
 export async function updateRequestItem(itemId: string, e: ItemEdit) {
   return prisma.$transaction(async (tx) => {
+    const owner = await tx.requestItem.findUnique({ where: { id: itemId }, select: { requestId: true } });
+    if (!owner) throw new BusinessError("Line not found");
+    await lockRequest(tx, owner.requestId);
+    // Read under the lock: issued pieces are settled, so a line can't change spec while a dispatch is being recorded for it.
     const item = await tx.requestItem.findUnique({ where: { id: itemId }, include: itemInclude });
     if (!item) throw new BusinessError("Line not found");
     const size = await resolveSpecText(tx, "SIZE", e.size, "size");
@@ -662,6 +680,7 @@ export async function updateRequestItem(itemId: string, e: ItemEdit) {
 
 export async function addRequestItems(requestId: string, lines: NewRequestLine[]) {
   return prisma.$transaction(async (tx) => {
+    await lockRequest(tx, requestId);
     const req = await tx.sampleRequest.findUnique({ where: { id: requestId }, include: { items: true } });
     if (!req) throw new BusinessError("Request not found");
     let lineNo = req.items.reduce((m, i) => Math.max(m, i.lineNo), 0);
@@ -684,6 +703,9 @@ export async function addRequestItems(requestId: string, lines: NewRequestLine[]
 
 export async function deleteRequestItem(itemId: string) {
   return prisma.$transaction(async (tx) => {
+    const owner = await tx.requestItem.findUnique({ where: { id: itemId }, select: { requestId: true } });
+    if (!owner) throw new BusinessError("Line not found");
+    await lockRequest(tx, owner.requestId);
     const item = await tx.requestItem.findUnique({ where: { id: itemId }, include: { colour: true, request: { include: { _count: { select: { items: true } } } } } });
     if (!item) throw new BusinessError("Line not found");
     if (item.issuedQty > 0) throw new BusinessError("This line has issued pieces and can't be removed.");
@@ -724,7 +746,7 @@ export async function deleteRequest(id: string, stock?: DeleteStock) {
   return prisma.$transaction(
     async (tx) => {
       // A dispatch being recorded at the same moment waits for this, then fails cleanly because the request is gone.
-      await tx.$queryRaw`SELECT id FROM sample_requests WHERE id = ${id} FOR UPDATE`;
+      await lockRequest(tx, id);
       const r = await tx.sampleRequest.findUnique({
         where: { id },
         include: {
@@ -803,8 +825,8 @@ export type DispatchInput = {
  * Confirms that samples were physically issued and deducts them from stock.
  *
  * Safety:
- * - The Dispatch row (with its unique idempotency key) is written FIRST, so a
- *   repeated submit waits on the unique index and then fails before any stock
+ * - The request is locked first (see lockRequest), so a repeated submit waits
+ *   for the first one, then hits the unique idempotency key before any stock
  *   is touched; the earlier dispatch is returned instead.
  * - Each line's issued quantity rises only if it stays ≤ requested (conditional
  *   UPDATE + CHECK constraint).
@@ -828,6 +850,8 @@ export async function createDispatch(input: DispatchInput) {
   try {
     return await prisma.$transaction(
       async (tx) => {
+        // Edits, deletes and other dispatches of this request wait for this one (and it for them): the lines read below can't change underneath it.
+        await lockRequest(tx, input.requestId);
         const req = await tx.sampleRequest.findUnique({ where: { id: input.requestId }, include: { items: { include: itemInclude } } });
         if (!req) throw new BusinessError("Request not found");
         const date = isoToDbDate(input.dispatchDate);

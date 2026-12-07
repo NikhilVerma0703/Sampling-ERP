@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ repo
   if (sp.get("format") === "pdf") {
     const bytes = await reportToPdf(data);
     return new NextResponse(new Uint8Array(bytes), {
-      headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${name}.pdf"`, "cache-control": "no-store" },
+      headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}.pdf"`, "cache-control": "no-store" },
     });
   }
   const buf = await reportToXlsx(data);

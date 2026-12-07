@@ -60,8 +60,7 @@ export type TrendPoint = { bucket: string; requests: number; requested: number; 
  * zero so gaps show. Granularity is the user's choice when it fits, else the
  * coarsest that keeps the chart readable.
  */
-async function trend(f: MisFilters, totals: ScopeTotals, wanted: Granularity | null): Promise<{ granularity: Granularity; points: TrendPoint[]; adjusted: boolean }> {
-  const today = todayIso();
+async function trend(f: MisFilters, totals: ScopeTotals, wanted: Granularity | null, today: string): Promise<{ granularity: Granularity; points: TrendPoint[]; adjusted: boolean }> {
   const from = f.from ?? totals.firstDate;
   // A period running past today stops at today (no empty future days), unless requests are dated later.
   const upToNow = totals.lastDate && totals.lastDate > today ? totals.lastDate : today;
@@ -133,9 +132,10 @@ async function statuses(f: MisFilters): Promise<{ status: RequestStatusName | nu
   return [null, ...REQUEST_STATUSES].map((s) => ({ status: s, requests: m.get(s) ?? 0 }));
 }
 
-export async function getMisDashboard(f: MisFilters, granularity: Granularity | null) {
+/** `today` (India time) is where a period running into the future stops; tests pin it. */
+export async function getMisDashboard(f: MisFilters, granularity: Granularity | null, today: string = todayIso()) {
   const [totals, stock] = await Promise.all([scopeTotals(f), stockTotals(f)]);
-  const [trendData, colours, people, status] = await Promise.all([trend(f, totals, granularity), topColours(f), salespersons(f), statuses(f)]);
+  const [trendData, colours, people, status] = await Promise.all([trend(f, totals, granularity, today), topColours(f), salespersons(f), statuses(f)]);
   return { totals, stock, trend: trendData, topColours: colours, salespersons: people, statuses: status };
 }
 export type MisDashboard = Awaited<ReturnType<typeof getMisDashboard>>;

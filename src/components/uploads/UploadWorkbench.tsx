@@ -29,6 +29,7 @@ import { DownloadRequestFormButton } from "@/components/requests/DownloadRequest
 import type { SpecLists } from "@/components/requests/RequestForm";
 import { SpecSelect } from "@/components/requests/SpecSelect";
 import { StockChip, StockOptionsPanel } from "@/components/stock/StockOptions";
+import { StockAutoRefresh } from "@/components/stock/StockAutoRefresh";
 import { useColourStock } from "@/components/stock/useColourStock";
 import { Badge, Card } from "@/components/ui/basics";
 import { ConfirmDialog } from "@/components/ui/Modal";
@@ -66,6 +67,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
   const [stockOpen, setStockOpen] = useState<Set<number>>(new Set());
   const [onlyShort, setOnlyShort] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const importingRef = useRef(false);
 
   const matcher = useMemo(() => new ColourMatcher(colours), [colours]);
   const result = useMemo(() => validateRequestRows(rows, excluded, { matcher, specs: specRefs }), [rows, excluded, matcher, specRefs]);
@@ -206,7 +208,9 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
   };
 
   const doImport = async () => {
-    if (!file || !preview) return;
+    // The server also refuses a second import of the same file; this just keeps a double click from showing that error.
+    if (!file || !preview || importingRef.current) return;
+    importingRef.current = true;
     setBusy(true);
     const fd = new FormData();
     fd.set("file", file);
@@ -214,7 +218,9 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
       "payload",
       JSON.stringify({ expectedHash: preview.fileHash, corrections, excluded: Array.from(excluded), acknowledgedDuplicates: Array.from(ack) }),
     );
-    const res = await confirmUploadAction(fd);
+    const res = await confirmUploadAction(fd).finally(() => {
+      importingRef.current = false;
+    });
     setBusy(false);
     setConfirmOpen(false);
     if (!res.ok) return toast.error(res.error, { duration: 10000 });
@@ -340,6 +346,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         </div>
       )}
 
+      {analyses.size > 0 && <StockAutoRefresh onChange={() => void stock.refresh()} />}
       {analyses.size > 0 && (
         <div className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
           <div>
@@ -348,12 +355,15 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
           </div>
           <StockCount label="Fully available" value={stockCounts.AVAILABLE} dot="bg-emerald-500" />
           <StockCount label="Partially available" value={stockCounts.PARTIAL} dot="bg-amber-500" />
-          <StockCount label="Not available" value={stockCounts.UNAVAILABLE} dot="bg-red-500" />
+          <StockCount label="Not Available" value={stockCounts.UNAVAILABLE - stockCounts.noStock} dot="bg-red-500" />
+          <StockCount label="No Stock Available" value={stockCounts.noStock} dot="bg-red-700" />
           {stockCounts.shortageQty > 0 && (
             <div className="text-xs text-gray-600">
               <span className="font-semibold text-red-600">{stockCounts.shortageQty.toLocaleString("en-IN")} pcs short</span> in total
               {stockCounts.withAlternatives > 0 && (
-                <span className="block">{stockCounts.withAlternatives} short line(s) have other specifications of the same colour in stock</span>
+                <span className="block font-semibold text-amber-800">
+                  Alternative Samples Available for {stockCounts.withAlternatives} short line(s): same colour, other specifications
+                </span>
               )}
             </div>
           )}

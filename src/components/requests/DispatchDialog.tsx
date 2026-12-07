@@ -5,7 +5,7 @@
 // stock); the In-charge can lower it. A fresh idempotency key is created each
 // time the dialog opens, so a double-click or retry never deducts twice.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PackageCheck } from "lucide-react";
 import { dispatchAction } from "@/app/actions/requests";
@@ -39,6 +39,8 @@ export function DispatchDialog({
   const [markDispatched, setMarkDispatched] = useState(true);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  // Clicks that land before React re-renders the button as disabled are ignored (the idempotency key keeps stock safe either way).
+  const busyRef = useRef(false);
   const [step, setStep] = useState<"edit" | "confirm">("edit");
 
   useEffect(() => {
@@ -68,6 +70,8 @@ export function DispatchDialog({
   const willComplete = open_.every((i) => (lines.find((l) => l.item.id === i.id)?.n ?? 0) >= i.availability.outstanding);
 
   const submit = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     const res = await dispatchAction({
       requestId,
@@ -77,6 +81,8 @@ export function DispatchDialog({
       remarks,
       markDispatched,
       lines: toIssue.map((l) => ({ requestItemId: l.item.id, quantity: l.n })),
+    }).finally(() => {
+      busyRef.current = false;
     });
     setBusy(false);
     if (!res.ok) {

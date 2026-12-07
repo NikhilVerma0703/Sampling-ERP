@@ -32,6 +32,24 @@ export type StockOption = StockLine & {
   differs: SpecField[];
 };
 
+/**
+ * What the In-charge sees for a requested line:
+ *   AVAILABLE      the exact specification covers what is still to issue
+ *   PARTIAL        the exact specification covers only part of it
+ *   NOT_AVAILABLE  none of the exact specification, but other specifications of the same colour are in stock
+ *   NO_STOCK       neither the exact specification nor any other specification of the colour is in stock
+ *   ISSUED         nothing left to issue
+ */
+export type StockVerdict = "ISSUED" | "AVAILABLE" | "PARTIAL" | "NOT_AVAILABLE" | "NO_STOCK";
+
+export const VERDICT_LABEL: Record<StockVerdict, string> = {
+  ISSUED: "Issued",
+  AVAILABLE: "Available",
+  PARTIAL: "Partially available",
+  NOT_AVAILABLE: "Not Available",
+  NO_STOCK: "No Stock Available",
+};
+
 export type StockAnalysis = {
   /** Pieces still to be covered (requested − already issued). */
   outstanding: number;
@@ -45,6 +63,9 @@ export type StockAnalysis = {
   /** Total pieces of this colour in stock, all specifications. */
   colourTotal: number;
   colourHasStock: boolean;
+  verdict: StockVerdict;
+  /** Alternatives are offered only when the exact specification can't cover what is still to issue. */
+  showAlternatives: boolean;
 };
 
 export type StockWant = {
@@ -83,6 +104,10 @@ export function analyseStock(want: StockWant, lines: StockLine[]): StockAnalysis
     );
   const a = lineAvailability(want.quantity, want.issued ?? 0, exact?.quantity ?? 0);
   const colourTotal = options.reduce((s, o) => s + o.quantity, 0);
+  const short = a.state === "PARTIAL" || a.state === "UNAVAILABLE";
+  const showAlternatives = short && alternatives.length > 0;
+  const verdict: StockVerdict =
+    a.state === "ISSUED" ? "ISSUED" : a.state === "AVAILABLE" ? "AVAILABLE" : a.state === "PARTIAL" ? "PARTIAL" : showAlternatives ? "NOT_AVAILABLE" : "NO_STOCK";
   return {
     outstanding: a.outstanding,
     exact,
@@ -92,15 +117,18 @@ export function analyseStock(want: StockWant, lines: StockLine[]): StockAnalysis
     alternatives,
     colourTotal,
     colourHasStock: colourTotal > 0,
+    verdict,
+    showAlternatives,
   };
 }
 
 /** Counts of lines per availability state, for summaries. */
 export function countStates(analyses: StockAnalysis[]) {
-  const c = { AVAILABLE: 0, PARTIAL: 0, UNAVAILABLE: 0, ISSUED: 0, withAlternatives: 0, shortageQty: 0 };
+  const c = { AVAILABLE: 0, PARTIAL: 0, UNAVAILABLE: 0, ISSUED: 0, withAlternatives: 0, noStock: 0, shortageQty: 0 };
   for (const a of analyses) {
     c[a.state]++;
-    if (a.shortage > 0 && a.alternatives.length > 0) c.withAlternatives++;
+    if (a.showAlternatives) c.withAlternatives++;
+    if (a.verdict === "NO_STOCK") c.noStock++;
     c.shortageQty += a.shortage;
   }
   return c;

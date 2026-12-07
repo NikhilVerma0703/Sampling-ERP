@@ -119,7 +119,7 @@ describe("KPIs", () => {
 
 describe("charts", () => {
   it("trend fills empty weeks and stops at today", async () => {
-    const d = await getMisDashboard(filters({ period: "custom", from: "2026-11-09", to: "2026-12-31" }), "week");
+    const d = await getMisDashboard(filters({ period: "custom", from: "2026-11-09", to: "2026-12-31" }), "week", TODAY);
     expect(d.trend.granularity).toBe("week");
     expect(d.trend.points.map((p) => [p.bucket, p.requests, p.requested, p.issued])).toEqual([
       ["2026-11-09", 1, 14, 14],

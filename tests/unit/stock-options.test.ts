@@ -81,3 +81,36 @@ describe("stock options for a requested colour line", () => {
     expect(c).toMatchObject({ AVAILABLE: 1, PARTIAL: 1, UNAVAILABLE: 1, shortageQty: 6, withAlternatives: 1 });
   });
 });
+
+describe("what the In-charge sees for each line", () => {
+  it("Available: the exact specification covers it, no alternatives offered", () => {
+    expect(analyseStock(want(10), stock)).toMatchObject({ verdict: "AVAILABLE", available: 10, showAlternatives: false });
+  });
+
+  it("insufficient exact stock offers the alternatives", () => {
+    expect(analyseStock(want(15), stock)).toMatchObject({ verdict: "PARTIAL", available: 10, shortage: 5, showAlternatives: true });
+  });
+
+  it("the example: Echo White 5×10 20mm not in stock, 10×10 20mm and 5×10 8mm are", () => {
+    const echo = [line("echo", "10×10", "20mm", "Polish", 6), line("echo", "5×10", "8mm", "Polish", 4), line("echo", "5×10", "20mm", "Polish", 0), line("ivory", "5×10", "20mm", "Polish", 50)];
+    const a = analyseStock(want(3, { colourId: "echo" }), echo);
+    expect(a).toMatchObject({ verdict: "NOT_AVAILABLE", available: 0, showAlternatives: true });
+    expect(a.alternatives.map((o) => `${o.size.value} ${o.thickness.value} ${o.quantity}`)).toEqual(["10×10 20mm 6", "5×10 8mm 4"]); // never another colour
+  });
+
+  it("No Stock Available: neither the exact specification nor any other of the colour", () => {
+    expect(analyseStock(want(2, { colourId: "nothing" }), stock)).toMatchObject({ verdict: "NO_STOCK", showAlternatives: false });
+    // The colour's only stock is the exact spec, and it is short: nothing else to offer.
+    const only = [line("solo", "5×10", "20mm", "Polish", 1)];
+    expect(analyseStock(want(3, { colourId: "solo" }), only)).toMatchObject({ verdict: "PARTIAL", available: 1, showAlternatives: false });
+  });
+
+  it("fully issued lines need nothing", () => {
+    expect(analyseStock(want(15, { issued: 15 }), stock)).toMatchObject({ verdict: "ISSUED", showAlternatives: false });
+  });
+
+  it("counts lines offering alternatives and lines with no stock", () => {
+    const c = countStates([analyseStock(want(15), stock), analyseStock(want(4, { finish: "Leather" }), stock), analyseStock(want(1, { colourId: "nothing" }), stock)]);
+    expect(c).toMatchObject({ withAlternatives: 2, noStock: 1 });
+  });
+});

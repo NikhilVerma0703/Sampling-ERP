@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/layout/SectionTabs";
 import { Badge, PageHeader } from "@/components/ui/basics";
-import { ClearFilters, DateFilter, FilterSelect, Pagination, SearchBox } from "@/components/ui/ListControls";
+import { DateFilter, FilterForm, FilterSelect, Pagination, SearchBox } from "@/components/ui/ListControls";
 import { STOCK_ENTRY_KIND_LABEL, STOCK_TXN_LABEL } from "@/lib/domain/constants";
 import { formatDateTime, formatDay } from "@/lib/domain/dates";
 import { getStockItem, listTransactions } from "@/lib/server/inventory";
@@ -52,6 +52,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       <SectionTabs section="inventory" />
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
+          <FilterForm keys={["q", "type", "from", "to"]} clearAlso={["stockItemId"]}>
           <SearchBox placeholder="Colour, code, SR / DS / SE no., remarks…" />
           <FilterSelect
             paramKey="type"
@@ -60,7 +61,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           />
           <DateFilter paramKey="from" label="From" />
           <DateFilter paramKey="to" label="To" />
-          <ClearFilters keys={["q", "type", "from", "to", "stockItemId"]} />
+          </FilterForm>
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-100">

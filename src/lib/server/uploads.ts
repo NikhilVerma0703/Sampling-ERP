@@ -196,6 +196,12 @@ export async function confirmUpload(file: File, payload: ConfirmPayload) {
 
   return prisma.$transaction(
     async (tx) => {
+      // Two confirms of the same file at once (two tabs, a double submit): the second waits here, then sees the first import.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hash}))`;
+      const again = await tx.requestUpload.findFirst({ where: { fileHash: hash, status: "IMPORTED" }, include: { requests: { select: { requestNo: true } } } });
+      if (again) {
+        throw new BusinessError(`This exact file was already imported (${again.requests.map((r) => r.requestNo).join(", ")}). It can't be imported twice.`);
+      }
       const upload = await tx.requestUpload.create({
         data: {
           fileName: file.name,

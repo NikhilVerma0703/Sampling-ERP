@@ -5,7 +5,7 @@
 // Nothing is written until "Save changes"; the server then saves everything in
 // one transaction or nothing at all. Stock is never moved by an edit.
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Lock, Plus, Trash2, Undo2 } from "lucide-react";
 import { editRequestAction } from "@/app/actions/requests";
@@ -135,6 +135,7 @@ export function EditRequestDialog({
   const [f, setF] = useState<Form>(start);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dirty = JSON.stringify(f) !== JSON.stringify(start);
 
@@ -167,6 +168,8 @@ export function EditRequestDialog({
     const found = check(f);
     setErrors(found);
     if (Object.keys(found).length) return toast.error("Please correct the highlighted fields.");
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     const res = await editRequestAction(request.id, {
       requestDate: f.requestDate,
@@ -178,6 +181,8 @@ export function EditRequestDialog({
       remarks: f.remarks,
       lines: active.map((l) => ({ id: l.id, colourId: l.colourId, size: l.size, thickness: l.thickness, finish: l.finish, quantity: Number(l.quantity), remarks: l.remarks })),
       knownLineIds: request.items.map((i) => i.id),
+    }).finally(() => {
+      busyRef.current = false;
     });
     setBusy(false);
     if (!res.ok) {

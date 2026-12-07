@@ -5,7 +5,7 @@ import { History, ListTree } from "lucide-react";
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { ClearFilters, FilterSelect, Pagination, SearchBox, SortHeader, useQueryUpdater } from "@/components/ui/ListControls";
+import { FilterForm, FilterSelect, Pagination, SearchBox, SortHeader, useQueryUpdater } from "@/components/ui/ListControls";
 import { formatDateTime } from "@/lib/domain/dates";
 import { groupNumber } from "@/lib/domain/stock-groups";
 import type { StockRow } from "@/lib/server/inventory";
@@ -193,6 +193,7 @@ export function StockTable({
       renderBeforeRow={grouped ? headings : undefined}
       toolbar={
         <>
+          <FilterForm keys={["q", "seriesId", "sizeId", "thicknessId", "finishId", "stock"]} clearAlso={["sort", "dir"]}>
           <SearchBox placeholder="Search colour, code, series…" />
           <FilterSelect paramKey="seriesId" placeholder="All series" options={series} />
           <FilterSelect paramKey="sizeId" placeholder="Any size" options={sizes} />
@@ -207,12 +208,12 @@ export function StockTable({
               { value: "short", label: "Short vs open requests" },
             ]}
           />
+          </FilterForm>
           {!grouped && (
             <button type="button" className="btn-secondary btn-sm" onClick={() => update({ sort: null, dir: null })} title="Series → Colour → Size, numbered">
               <ListTree className="h-3.5 w-3.5" /> Group by series &amp; colour
             </button>
           )}
-          <ClearFilters keys={["q", "seriesId", "sizeId", "thicknessId", "finishId", "stock", "sort", "dir"]} />
         </>
       }
       footer={<Pagination page={page} pageSize={pageSize} total={total} />}
