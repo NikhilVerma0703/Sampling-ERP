@@ -115,7 +115,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
                   <td className="td num">{t.balanceAfter.toLocaleString("en-IN")}</td>
                   <td className="td whitespace-nowrap text-xs">
                     {t.request && (
-                      <Link href={`/requests/${t.request.id}`} className="block text-brand hover:underline">
+                      <Link href={`/requests/${t.request.id}`} className="request-link" title={`Open ${t.request.requestNo}`}>
                         {t.request.requestNo}
                       </Link>
                     )}

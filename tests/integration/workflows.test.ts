@@ -5,6 +5,7 @@ import ExcelJS from "exceljs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as downloadRequestForm } from "@/app/api/templates/request/route";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
+import { FORM } from "@/lib/excel/request-layout";
 import { createColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { createStockEntry } from "@/lib/server/inventory";
@@ -311,7 +312,8 @@ describe("Request Form (Excel): download → salesperson fills it → email → 
       for (let r = 2; hidden.getCell(r, col).value != null; r++) out.push(String(hidden.getCell(r, col).value));
       return out;
     };
-    const [sizes, thicknesses, finishes, colourSeries, colourLabels] = [column(1), column(2), column(3), column(7), column(8)];
+    // Lists: A sizes · B thicknesses · C finishes · G each colour's series · J the colour labels the Colour Name list offers.
+    const [sizes, thicknesses, finishes, colourSeries, colourLabels] = [column(1), column(2), column(3), column(7), column(10)];
     expect(colourLabels).toEqual(["Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]);
     const combos: FilledLine[] = [];
     for (const f of finishes) for (const t of thicknesses) for (const sz of sizes) colourLabels.forEach((c, ci) => combos.push([colourSeries[ci], c, sz, t, f, 0]));
@@ -344,7 +346,7 @@ describe("Request Form (Excel): download → salesperson fills it → email → 
     const ids = { "Echo White | Aurora | 1001": echo.id, "Alabaster | Nebula | 3001": alab.id } as Record<string, string>;
     expect(
       req.items.map((it) => [it.lineNo, it.colourId, it.size.value, it.thickness.value, it.finish.value, it.quantity, it.remarks, it.sourceRow]),
-    ).toEqual(lines.map((l, i) => [i + 1, ids[l[1]!], l[2], l[3], l[4], i + 1, l[6] ?? null, 11 + i]));
+    ).toEqual(lines.map((l, i) => [i + 1, ids[l[1]!], l[2], l[3], l[4], i + 1, l[6] ?? null, FORM.firstLine + i]));
     expect(await prisma.requestUpload.findFirstOrThrow()).toMatchObject({ fileName: "Request - Acme Kitchens - 05-12-2026.xlsx", totalRows: 25, importedRows: 25, requestCount: 1 });
     expect(await prisma.stockTransaction.count()).toBe(0); // a request never moves stock
   });

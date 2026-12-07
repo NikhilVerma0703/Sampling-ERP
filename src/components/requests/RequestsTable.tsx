@@ -164,8 +164,9 @@ export function RequestsTable({
       meta: { label: "Request ID", pin: { side: "left", offset: W_EXPAND + W_SNO, edge: true } },
       enableHiding: false,
       cell: ({ row }) => (
-        <Link href={`/requests/${row.original.id}`} className="whitespace-nowrap font-semibold text-brand hover:underline" title="Open the request page">
+        <Link href={`/requests/${row.original.id}`} className="request-link group" title={`Open ${row.original.requestNo}: full details, availability and dispatches`}>
           {row.original.requestNo}
+          <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
         </Link>
       ),
     },

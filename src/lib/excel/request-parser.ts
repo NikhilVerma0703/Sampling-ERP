@@ -2,8 +2,10 @@
 //
 // The headings and labels come from request-layout.ts, the same definition the
 // Excel template is built from. Two shapes are read:
-//   • the Request Form (the template): request details entered once at the top
-//     (a label with its value in the cell to the right), then the lines table;
+//   • the Request Form (the template): request details entered once at the top,
+//     then the lines table. From version 3 each value is in the box BELOW its
+//     label (like the web form); earlier forms have it in the cell to the RIGHT,
+//     and are still read that way;
 //   • a plain table where every row carries its own Request Date, Customer Name
 //     and Salesperson columns (older forms, or several requests in one sheet).
 // A request detail comes from its table column when the table has one,
@@ -20,7 +22,7 @@ import { MAX_UPLOAD_ROWS } from "@/lib/domain/constants";
 import { normKey } from "@/lib/domain/normalize";
 import type { RowInput } from "@/lib/domain/request-rows";
 import { cellDateRaw, cellText, findHeaderRow } from "./cells";
-import { DETAIL_FIELDS, headerKey, headerOf, REQUEST_SHEET_NAME, type DetailField, type LineColumnKey } from "./request-layout";
+import { DETAIL_FIELDS, headerKey, headerOf, LABELS_ABOVE_MARKERS, REQUEST_SHEET_NAME, type DetailField, type LineColumnKey } from "./request-layout";
 
 type Field =
   | "requestDate" | "customerName" | "salesperson" | "colour" | "series" | "code"
@@ -36,7 +38,7 @@ const SYNONYMS: Record<Field, string[]> = {
   salesperson: DETAIL_FIELDS.salesperson.synonyms,
   colour: withHeading("colour", ["colour name", "color name", "colour", "color", "colour shade", "color shade"]),
   series: withHeading("series", ["series", "series name", "colour series", "color series"]),
-  code: ["colour code", "color code", "code"],
+  code: withHeading("code", ["colour code", "color code", "code"]),
   size: withHeading("size", ["size inches", "size", "size in inches", "size inch"]),
   thickness: withHeading("thickness", ["thickness", "thickness mm", "thk"]),
   finish: withHeading("finish", ["finish type", "finish", "surface finish"]),
@@ -98,7 +100,7 @@ export async function parseRequestWorkbook(data: ArrayBuffer | Buffer): Promise<
   for (const ws of candidates) {
     const header = findHeaderRow(ws, SYNONYMS, LINE_REQUIRED);
     if (header.row < 0) continue;
-    const details = readDetails(ws, header.row);
+    const details = readDetails(ws, header.row, labelsAbove(wb, ws));
     const missingDetails = REQUEST_REQUIRED.filter((f) => header.columns[f] == null && !details.has(f));
     if (header.missing.length > 0 || missingDetails.length > 0) {
       // Only a sheet that has some of the lines' headings is reported as "not in the format".
@@ -125,25 +127,47 @@ export async function parseRequestWorkbook(data: ArrayBuffer | Buffer): Promise<
 }
 
 /**
- * The request details above the lines table: a cell holding a known label, and
- * the value in the next cell to its right (merged cells count as one). The
- * value cell is never itself read as a label, so a customer called "Client"
- * can't be mistaken for one.
+ * Whether the form puts each request detail's value BELOW its label (version 3
+ * and later). The form carries a marker in three places, so it is still
+ * recognised when one is lost (e.g. the hidden sheet dropped by another app).
  */
-function readDetails(ws: ExcelJS.Worksheet, headerRow: number): Details {
+function labelsAbove(wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet): boolean {
+  const marked = (v: unknown) => typeof v === "string" && LABELS_ABOVE_MARKERS.some((m) => v.includes(m));
+  if (marked(wb.keywords) || marked(cellText(ws.getCell("A1").value))) return true;
+  return wb.worksheets.some((w) => marked(cellText(w.getCell("Z1").value)));
+}
+
+/**
+ * The request details above the lines table: a cell holding a known label, and
+ * its value. In version 3 forms the value is the box below the label; otherwise
+ * it is the next cell to the right (merged cells count as one), unless that cell
+ * is itself a label, which means the values are below. A value cell is never
+ * itself read as a label, so a customer called "Client" can't be mistaken for one.
+ */
+function readDetails(ws: ExcelJS.Worksheet, headerRow: number, above: boolean): Details {
   const found: Details = new Map();
+  const valueCells = new Set<string>();
   for (let r = 1; r < headerRow; r++) {
     const row = ws.getRow(r);
     for (let c = 1; c <= row.cellCount; c++) {
       const cell = row.getCell(c);
+      if (valueCells.has(cell.master.address)) continue;
       const field = detailOf(normKey(cellText(cell.value)));
       if (!field) continue;
       const own = cell.master.address;
       let v = c + 1;
       while (v <= c + 16 && row.getCell(v).master.address === own) v++;
-      const target = row.getCell(v).master;
-      if (!found.has(field)) found.set(field, target.value);
-      while (row.getCell(v + 1).master.address === target.address && v + 1 <= c + 32) v++;
+      const right = row.getCell(v).master;
+      if (above || detailOf(normKey(cellText(right.value)))) {
+        // The box directly below the label (its first column).
+        const below = ws.getCell(r + 1, cell.master.col).master;
+        valueCells.add(below.address);
+        if (!found.has(field)) found.set(field, below.value);
+        c = v - 1;
+        continue;
+      }
+      if (!found.has(field)) found.set(field, right.value);
+      while (row.getCell(v + 1).master.address === right.address && v + 1 <= c + 32) v++;
       c = v;
     }
   }

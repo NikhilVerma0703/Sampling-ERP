@@ -138,20 +138,23 @@ Each submission becomes **one parent request** (`SR-2026-00001`) with **one chil
 
 The standard way for salespersons to send sample requests. **Download Request Form (Excel)** (on Request Upload and Request Form) generates the blank form with that day's colour master and options. Share it with every salesperson; they fill it in Excel (desktop, web or mobile), save it and email it to the In-charge, who uploads it on Request Upload. No ERP access is needed to fill it.
 
-- **Request Form** sheet:
-  - **A. Request details**, entered once: Request Date, Customer Name, Salesperson (required) and Request Remarks. An *Entered so far* box counts the lines and pieces.
-  - **B. Colour & specification lines**: 300 numbered rows, one per colour + specification (the same colour in another size or finish is another row). Columns: S.No · Series · Colour Name · Size (inches) · Thickness · Finish Type · Quantity (pcs) · Remarks.
-- **Dropdowns:** Series; Colour Name, which lists only the colours of the row's Series (all colours while Series is empty), shown as `Name | Series | Code`; Size; Thickness; Finish Type. A value that isn't in a list (a new colour or size) can still be typed: Excel warns, the salesperson clicks Yes, and the upload preview flags it.
+- **Request Form** sheet (version 3): the same sections, fields and order as the Request Form in the app, in the same teal and grey.
+  - **A. Request Details**: Date of Request, Customer Name and Salesperson (required), each label above its box like the web form, then Request Remarks across the full width.
+  - **B. Colour Names & Specifications**: 50 numbered lines, one per colour + specification (the same colour in another size or finish is another line). Columns: S.No · Series · Colour Name · Colour Code · Size (inches) · Thickness · Finish Type · Quantity (pcs) · Remarks. An *Entered* counter shows the lines and pieces so far. Need more lines? Insert rows inside the table: the new rows keep the dropdowns and checks.
+- **Dropdowns:** Series first; then Colour Name lists only that series' colours (all colours, as `Name | Series | Code`, while Series is empty). **Colour Code** fills in by itself from the colour picked, and stays empty for colours without a code. Size, Thickness and Finish Type have dropdowns too. A value that isn't in a list (a new colour or size) can still be typed: Excel warns, the salesperson clicks Yes, and the upload preview flags it.
+- **Colour-coded boxes:** cream = fill in; grey = filled in for you; red = a started line still missing a required box; amber = a value not in the list (allowed; checked on upload).
 - **Validation:** a real date; whole quantities from 1 to 100,000; length limits on text.
-- **Protection:** the sheet is protected without a password, so headings and labels can't be changed by accident; only the white boxes take input.
-- **Other sheets:** **Instructions** (steps, a field guide, what to do for a new colour, a checklist before emailing) and **Colour List** (Series, Code, Name, Status, for searching and filtering). The lists behind the dropdowns are on a hidden sheet.
+- **Protection:** the sheet is protected without a password, so headings and labels can't be changed by accident; only the cream boxes take input. Inserting rows is allowed.
+- **Print-ready:** A4 landscape, the table heading repeats on every page, footer with page numbers.
+- **Other sheets:** **Instructions** (quick start, a field guide with examples, the box colours, what to do for a new colour or more lines, a checklist before emailing) and **Colour List** (Series, Code, Name, Status, grouped by series, for searching and filtering). The lists behind the dropdowns are on a hidden sheet.
 - **One definition:** the form and the upload parser share one layout definition (`src/lib/excel/request-layout.ts`), so the form's structure and the format the ERP imports can't drift apart.
 - **Re-download after adding colours**, so the dropdowns include them. An older copy still works: a colour typed in is matched against the current master on upload.
 - **Request Form → Download as Excel** writes a request entered in the app into this same form.
 
 ### Excel upload rules
 
-- The file must be the Request Form (Excel). Older files laid out as one table with Request Date, Customer Name and Salesperson on every row are still read, including several requests in one sheet. Missing columns or request details are named in the error.
+- The file must be the Request Form (Excel). Forms handed out before version 3 (each value to the right of its label) are still read, and so are older files laid out as one table with Request Date, Customer Name and Salesperson on every row, including several requests in one sheet. Missing columns or request details are named in the error.
+- A Colour Code in the file is checked against the colour: a code that doesn't match the colour named is flagged.
 - Request Remarks from the form are saved on the request.
 - If a row's Series and its Colour Name disagree (for example, the Series was changed after picking the colour), the row is flagged with the colour's real series so the In-charge picks the right one.
 - Every row that has data is shown. Nothing is skipped silently: blank rows are counted and reported.
@@ -263,7 +266,7 @@ To add a report: one entry in `src/lib/domain/mis-reports.ts` (columns, options,
 - availability calculation
 - stock options: exact match, shortage, ordering of same-colour alternatives, colour with no stock
 - upload row validation, grouping and duplicate detection
-- the Request Form (Excel): its layout, dropdowns (including the Series → Colour list), validation and protection; 25 lines filled → read back with the request details; a Series / Colour mismatch flagged; a request from the app written into the form and read back the same; labels read from the cell beside them; and older one-table files still read
+- the Request Form (Excel): its layout, dropdowns (including the Series → Colour list), validation and protection; 25 lines filled → read back with the request details; a Series / Colour mismatch flagged; a request from the app written into the form and read back the same; the Colour Code read and checked; version 2 forms (value beside the label) and older one-table files still read
 - colour-master parsing
 - MIS periods (week, month, quarter and year boundaries), filters read from the URL, trend buckets, fulfilment rate, and report table search / sort / totals
 - sidebar: five sections, every page in exactly one, one active tab per page

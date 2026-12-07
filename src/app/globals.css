@@ -52,6 +52,12 @@ table { font-variant-numeric: tabular-nums; }
   .td { @apply px-3 py-2.5 align-top text-sm text-gray-800; }
   .num { @apply text-right tabular-nums; }
 
+  /* A Request ID that opens the request page: bold and underlined, so it reads
+     as a link at a glance; the hover tint and arrow confirm it. */
+  .request-link {
+    @apply -mx-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1 font-bold text-brand underline decoration-brand-300 decoration-2 underline-offset-4 transition-colors hover:bg-brand-50 hover:text-brand-dark hover:decoration-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300;
+  }
+
   /* Ruled grid for register-style tables (DataTable grid): every row and column
      divided, a firmer line under the header, the card border as the frame. */
   .table-grid { @apply border-collapse; }

@@ -109,7 +109,7 @@ function RequestCard({ r, p }: { r: HistoryRequest; p: HistoryParams }) {
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 border-b border-gray-100 px-4 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/requests/${r.id}`} className="font-semibold text-brand hover:underline">
+            <Link href={`/requests/${r.id}`} className="request-link" title={`Open ${r.requestNo}`}>
               {r.requestNo}
             </Link>
             <span className="text-sm text-gray-500">{formatDay(r.requestDate)}</span>

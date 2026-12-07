@@ -1,18 +1,20 @@
 // Round trip: the Request Form the ERP hands out → filled like a salesperson
-// would → read back by the upload parser. Plus the plain-table layout of older
-// forms, which the parser still reads.
+// would → read back by the upload parser. Plus the forms handed out before the
+// redesign (version 2, a saved copy in tests/fixtures) and the plain-table
+// layout of older forms, which the parser still reads.
+import { readFileSync } from "node:fs";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { ColourMatcher, type ColourRef } from "@/lib/domain/colours";
 import { validateRequestRows, type SpecRef } from "@/lib/domain/request-rows";
 import { cellText } from "@/lib/excel/cells";
 import { parseColourMaster } from "@/lib/excel/master-parser";
-import { LINE_COLUMNS } from "@/lib/excel/request-layout";
+import { FORM, LINE_COLUMNS, TEMPLATE_MARKER } from "@/lib/excel/request-layout";
 import { parseRequestWorkbook } from "@/lib/excel/request-parser";
 import { buildRequestTemplate, REQUEST_SHEET_NAME } from "@/lib/excel/request-template";
 import { validateStockRows } from "@/lib/domain/stock-rows";
 import { buildStockTemplate, parseStockWorkbook, STOCK_SHEET_NAME } from "@/lib/excel/stock-excel";
-import { fillRequestForm, flatRequestSheet, type FilledLine } from "../helpers/request-form";
+import { fillRequestForm, fillV2Form, flatRequestSheet, type FilledLine } from "../helpers/request-form";
 
 const colours: ColourRef[] = [
   { id: "c1", name: "Echo White", code: "1001", seriesName: "Aurora" },
@@ -44,39 +46,55 @@ function twentyFiveLines(): (FilledLine | null)[] {
 }
 
 describe("Request Form (Excel)", () => {
-  it("is a form: request details once, then a lines table with dropdowns, validation and protection", async () => {
+  it("is a form like the web one: A. Request Details (labels above their boxes), then B. a lines table with dropdowns, checks and protection", async () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await buildRequestTemplate({ colours, ...lists })) as unknown as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(["Request Form", "Instructions", "Colour List", "Lists"]);
     expect(wb.getWorksheet("Lists")!.state).toBe("veryHidden");
+    expect(wb.keywords).toBe(TEMPLATE_MARKER);
 
     const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
-    expect(["A5", "D5", "A6", "A7"].map((a) => cellText(ws.getCell(a).value))).toEqual(["Request Date *", "Salesperson *", "Customer Name *", "Request Remarks"]);
-    expect((ws.getRow(10).values as unknown[]).slice(1)).toEqual(LINE_COLUMNS.map((c) => c.header));
-    expect(ws.getCell("A310").value).toBe(300); // 300 numbered line rows
-    expect(ws.getCell("A311").value).toBeNull();
+    expect(cellText(ws.getCell("B2").value)).toBe("Sampling Request Form");
+    expect(cellText(ws.getCell("B5").value)).toBe("A. Request Details");
+    expect(["B6", "E6", "I6", "B9"].map((a) => cellText(ws.getCell(a).value))).toEqual(["Date of Request *", "Customer Name *", "Salesperson *", "Request Remarks"]);
+    expect(cellText(ws.getCell("B13").value)).toBe("B. Colour Names & Specifications");
+    expect((ws.getRow(16).values as unknown[]).slice(2)).toEqual(LINE_COLUMNS.map((c) => c.header));
+    expect(LINE_COLUMNS.map((c) => c.header)).toEqual(["S.No", "Series", "Colour Name", "Colour Code", "Size (inches)", "Thickness", "Finish Type", "Quantity (pcs)", "Remarks"]);
+    expect(ws.getCell("B66").value).toBe(50); // 50 numbered line rows
+    expect(ws.getCell("B67").value).toBeNull();
 
-    expect(ws.getCell("C5").dataValidation).toMatchObject({ type: "date" });
-    expect(ws.getCell("B11").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", formulae: ["Lists!$E$2:$E$3"] });
-    // Colour Name lists the colours of the row's Series (all colours while the Series is empty).
-    expect(ws.getCell("C310").dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
-    expect(ws.getCell("C310").dataValidation.formulae[0]).toBe(
-      'IF($B11="",Lists!$H$2:$H$4,OFFSET(Lists!$H$1,MATCH($B11,Lists!$G$2:$G$4,0),0,COUNTIF(Lists!$G$2:$G$4,$B11),1))',
+    expect(ws.getCell("B7").dataValidation).toMatchObject({ type: "date" });
+    expect(ws.getCell("C17").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", formulae: ["Lists!$E$2:$E$3"] });
+    // Colour Name lists the names of the row's Series (every colour, with its series and code, while the Series is empty).
+    expect(ws.getCell("D66").dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
+    expect(ws.getCell("D66").dataValidation.formulae[0]).toBe(
+      'IF($C17="",Lists!$J$2:$J$4,OFFSET(Lists!$H$1,MATCH($C17,Lists!$G$2:$G$4,0),0,COUNTIF(Lists!$G$2:$G$4,$C17),1))',
     );
-    for (const a of ["D11", "E11", "F11"]) expect(ws.getCell(a).dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
-    expect(ws.getCell("G11").dataValidation).toMatchObject({ type: "whole" });
+    for (const a of ["F17", "G17", "H17"]) expect(ws.getCell(a).dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
+    expect(ws.getCell("I17").dataValidation).toMatchObject({ type: "whole" });
+    // The Colour Code looks itself up from the colour picked (by its full label, or by Series + name).
+    expect((ws.getCell("E17").value as { formula: string }).formula).toBe(
+      'IF($D17="","",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($D17,Lists!$J$2:$J$4,0))&"",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($C17&"|"&$D17,Lists!$K$2:$K$4,0))&"","")))',
+    );
 
-    // Protected (no password): only the input cells can be typed in.
-    expect((ws as unknown as { sheetProtection: unknown }).sheetProtection).toMatchObject({ sheet: true });
-    for (const a of ["C5", "F5", "C6", "C7", "B11", "H310"]) expect(ws.getCell(a).protection).toMatchObject({ locked: false });
-    for (const a of ["A5", "A11", "B10"]) expect(ws.getCell(a).protection?.locked).not.toBe(false);
+    // Protected (no password): only the cream boxes can be typed in; rows can be inserted for more lines.
+    expect((ws as unknown as { sheetProtection: unknown }).sheetProtection).toMatchObject({ sheet: true, insertRows: true });
+    for (const a of ["B7", "E7", "I7", "B10", "C17", "D17", "J66"]) expect(ws.getCell(a).protection).toMatchObject({ locked: false });
+    for (const a of ["B6", "B17", "E17", "C16"]) expect(ws.getCell(a).protection?.locked).not.toBe(false);
 
     // Each series is one block in the hidden list, so the dependent dropdown can pick it out.
     const hidden = wb.getWorksheet("Lists")!;
-    expect([2, 3].map((r) => hidden.getCell(r, 5).value)).toEqual(["Aurora", "Nebula"]);
-    expect([2, 3, 4].map((r) => hidden.getCell(r, 7).value)).toEqual(["Aurora", "Aurora", "Nebula"]);
-    expect([2, 3, 4].map((r) => hidden.getCell(r, 8).value)).toEqual(["Super White | Aurora", "Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]); // same order as the app's colour lists
-    expect(wb.getWorksheet("Colour List")!.getRow(1).values).toContain("Status");
+    const col = (c: string) => [2, 3, 4].map((r) => hidden.getCell(`${c}${r}`).value ?? null);
+    expect([2, 3].map((r) => hidden.getCell(`E${r}`).value)).toEqual(["Aurora", "Nebula"]);
+    expect(col("G")).toEqual(["Aurora", "Aurora", "Nebula"]);
+    expect(col("H")).toEqual(["Super White", "Echo White", "Alabaster"]); // same order as the app's colour lists
+    expect(col("I")).toEqual([null, "1001", "3001"]); // a colour without a code has an empty code
+    expect(col("J")).toEqual(["Super White | Aurora", "Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]);
+    expect(hidden.getCell("Z1").value).toBe(TEMPLATE_MARKER);
+
+    const list = wb.getWorksheet("Colour List")!;
+    expect(list.getRow(4).values).toEqual([undefined, undefined, "S.No", "Series", "Colour Code", "Colour Name", "Status"]);
+    expect(["C5", "D5", "E5", "F5"].map((a) => list.getCell(a).value)).toEqual(["Aurora", "—", "Super White", "Active"]);
   });
 
   it("round-trips 25 lines: every line is read back with the request details", async () => {
@@ -89,8 +107,8 @@ describe("Request Form (Excel)", () => {
     });
     const parsed = await parseRequestWorkbook(filled);
     if (!parsed.ok) throw new Error(parsed.error);
-    expect(parsed).toMatchObject({ layout: "form", headerRow: 10, blankRowsSkipped: 1, extraColumns: [] });
-    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([...Array.from({ length: 12 }, (_, i) => 11 + i), ...Array.from({ length: 13 }, (_, i) => 24 + i)]);
+    expect(parsed).toMatchObject({ layout: "form", headerRow: FORM.header, blankRowsSkipped: 1, extraColumns: [] });
+    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([...Array.from({ length: 12 }, (_, i) => 17 + i), ...Array.from({ length: 13 }, (_, i) => 30 + i)]);
     for (const r of parsed.rows) {
       expect(r).toMatchObject({ requestDate: "2026-12-05", customerName: "Acme Kitchens", salesperson: "Ravi Kumar", requestRemarks: "Deliver to the site office; urgent" });
     }
@@ -136,16 +154,18 @@ describe("Request Form (Excel)", () => {
     });
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    expect((wb.getWorksheet(REQUEST_SHEET_NAME)!.getCell("F6").value as { result: string }).result).toBe("2 lines  ·  6 pcs");
+    const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+    expect((ws.getCell("G13").value as { result: string }).result).toBe("Entered: 2 lines  ·  6 pcs");
+    expect(["E17", "E18", "E19"].map((a) => (ws.getCell(a).value as { result?: string }).result ?? "")).toEqual(["1001", "3001", ""]);
     const parsed = await parseRequestWorkbook(buf);
     if (!parsed.ok) throw new Error(parsed.error);
     expect(parsed.rows).toHaveLength(2);
-    expect(parsed.rows[0]).toMatchObject({ rowNumber: 11, requestDate: "2026-12-05", customerName: "Stone Co", salesperson: "Meera", requestRemarks: "Two colours", seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", quantity: "4", remarks: "urgent" });
-    expect(parsed.rows[1]).toMatchObject({ rowNumber: 12, colourText: "Alabaster | Nebula | 3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: "2", remarks: "" });
+    expect(parsed.rows[0]).toMatchObject({ rowNumber: 17, requestDate: "2026-12-05", customerName: "Stone Co", salesperson: "Meera", requestRemarks: "Two colours", seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", codeText: "1001", quantity: "4", remarks: "urgent" });
+    expect(parsed.rows[1]).toMatchObject({ rowNumber: 18, colourText: "Alabaster | Nebula | 3001", codeText: "3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: "2", remarks: "" });
     expect(validate(parsed.rows).summary).toMatchObject({ validRows: 2, requestCount: 1 });
   });
 
-  it("reads the value next to each label: a customer called 'Client' is not mistaken for a label", async () => {
+  it("reads the value under each label: a customer called 'Client' is not mistaken for a label", async () => {
     const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
       requestDate: "05-12-2026",
       customerName: "Client",
@@ -167,6 +187,82 @@ describe("Request Form (Excel)", () => {
     if (!noDetails.ok) throw new Error(noDetails.error);
     const [row] = validate(noDetails.rows).rows;
     expect(row.errors.map((e) => e.field)).toEqual(["requestDate", "customerName", "salesperson"]);
+  });
+
+  it("Series first, then the colour name: the Colour Code Excel looks up is read with it, and a wrong one is flagged", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: DEC5,
+      customerName: "Acme",
+      salesperson: "Ravi",
+      lines: [
+        ["Aurora", "Echo White", "5×10", "20mm", "Polish", 2],
+        ["Aurora", "Super White", "5×10", "20mm", "Polish", 1], // no code
+        ["Nebula", "Alabaster", "5×10", "20mm", "Polish", 1],
+      ],
+    });
+    // What Excel computes in the Colour Code column when the file is saved.
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(filled as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+    const setCode = (row: number, code: string) => (ws.getCell(`E${row}`).value = { formula: (ws.getCell(`E${row}`).value as { formula: string }).formula, result: code });
+    setCode(17, "1001");
+    setCode(18, "");
+    setCode(19, "1001"); // stale or wrong: Alabaster's code is 3001
+    const parsed = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows.map((r) => [r.seriesText, r.colourText, r.codeText])).toEqual([
+      ["Aurora", "Echo White", "1001"],
+      ["Aurora", "Super White", undefined],
+      ["Nebula", "Alabaster", "1001"],
+    ]);
+    const result = validate(parsed.rows);
+    expect(result.rows.slice(0, 2).map((r) => r.values?.colour.id)).toEqual(["c1", "c3"]);
+    expect(result.rows[2].errors.map((e) => e.field)).toEqual(["colour"]);
+  });
+
+  it("reads forms handed out before the redesign (version 2: values to the right of the labels, table in column A)", async () => {
+    const v2 = readFileSync("tests/fixtures/request-form-v2.xlsx");
+    const filled = await fillV2Form(v2, {
+      requestDate: DEC5,
+      customerName: "Acme Kitchens",
+      salesperson: "Ravi Kumar",
+      remarks: "Old form",
+      lines: [
+        ["Aurora", "Echo White | Aurora | 1001", "5×10", "20mm", "Polish", 3, "urgent"],
+        null,
+        ["Nebula", "Alabaster", "8x12", "20mm", "Polish", 2],
+      ],
+    });
+    const parsed = await parseRequestWorkbook(filled);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed).toMatchObject({ layout: "form", headerRow: 10, blankRowsSkipped: 1, extraColumns: [] });
+    expect(parsed.rows.map((r) => r.rowNumber)).toEqual([11, 13]);
+    for (const r of parsed.rows) expect(r).toMatchObject({ requestDate: "2026-12-05", customerName: "Acme Kitchens", salesperson: "Ravi Kumar", requestRemarks: "Old form" });
+    expect(parsed.rows[0]).toMatchObject({ seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", quantity: "3", remarks: "urgent" });
+    expect(validate(parsed.rows).summary).toMatchObject({ totalRows: 2, validRows: 2, errorRows: 0, requestCount: 1 });
+
+    // Empty details in an old form are still reported, never filled from a neighbouring cell.
+    const noDetails = await parseRequestWorkbook(await fillV2Form(v2, { lines: [["Aurora", "1001", "5×10", "20mm", "Polish", 2]] }));
+    if (!noDetails.ok) throw new Error(noDetails.error);
+    expect(noDetails.rows[0]).toMatchObject({ requestDate: "", customerName: "", salesperson: "" });
+    expect(noDetails.rows[0].requestRemarks).toBeUndefined();
+  });
+
+  it("still recognises the form when the hidden sheet and the file properties are lost (e.g. re-saved by another app)", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: DEC5,
+      customerName: "Acme",
+      salesperson: "Ravi",
+      remarks: "Re-saved",
+      lines: [["Aurora", "Echo White", "5×10", "20mm", "Polish", 2]],
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(filled as unknown as ArrayBuffer);
+    wb.keywords = "";
+    wb.removeWorksheet(wb.getWorksheet("Lists")!.id);
+    const parsed = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows[0]).toMatchObject({ requestDate: "2026-12-05", customerName: "Acme", salesperson: "Ravi", requestRemarks: "Re-saved" });
   });
 
   it("still reads a plain table with the details on every row (older forms, several requests in one sheet)", async () => {
@@ -216,7 +312,7 @@ describe("Request Form (Excel)", () => {
     ws.addRow(["Colour Name", "Size", "Thickness", "Finish Type", "Quantity"]);
     const res = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
     expect(res).toMatchObject({ ok: false });
-    if (!res.ok) expect(res.error).toMatch(/Missing request detail\(s\): Request Date, Salesperson/);
+    if (!res.ok) expect(res.error).toMatch(/Missing request detail\(s\): Date of Request, Salesperson/);
   });
 
   it("rejects a file that is not Excel", async () => {
