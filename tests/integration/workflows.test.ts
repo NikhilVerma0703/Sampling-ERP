@@ -9,7 +9,8 @@ import { FORM } from "@/lib/excel/request-layout";
 import { createColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { createStockEntry } from "@/lib/server/inventory";
-import { createDispatch, createRequest, getRequestDetail, listRequests, updateRequestItem, type DispatchInput } from "@/lib/server/requests";
+import { createDispatch, createRequest, deleteRequest, getRequestDetail, listRequests, patchRequest, updateRequestItem, type DispatchInput } from "@/lib/server/requests";
+import { requestsVersion } from "@/lib/server/stock-version";
 import { ensureStandardSpecs } from "@/lib/server/specs";
 import { confirmUpload, previewUpload } from "@/lib/server/uploads";
 import { fillRequestForm, flatRequestSheet, xlsxFile, type FilledLine } from "../helpers/request-form";
@@ -458,6 +459,49 @@ describe("request list", () => {
     expect(all.rows.map((r) => r.id)).toEqual([b.id, a.id]);
     const short = await listRequests({ availability: "SHORT" });
     expect(short.rows.map((r) => r.id)).toEqual([b.id]);
+  });
+
+  it("puts the request received last at the top (S.No 1), whatever its Request Date or source, keeping every Request ID", async () => {
+    // A manual entry dated today, then an uploaded Excel request dated last month, then a manual entry dated two months back.
+    const manual = await newRequest(1);
+    const file = await filledTemplate([["01-11-2026", "Old Co", "Meera", "3001", "5×10", "20mm", "Polish", 2, null]]);
+    const p = await previewUpload(file);
+    const uploaded = await confirmUpload(file, { expectedHash: p.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: [] });
+    const late = await createRequest({
+      requestDate: "2026-10-01",
+      customerName: "Told on WhatsApp",
+      salesperson: "Ravi",
+      source: "FORM",
+      lines: [{ colourId: echo.id, size: S5x10, thickness: T20, finish: POLISH, quantity: 3 }],
+    });
+
+    const list = await listRequests({});
+    // S.No on the page is the row's position (page 1 starts at 1), so this order is the S.No order.
+    expect(list.rows.map((r) => [r.requestNo, r.source])).toEqual([
+      [late.requestNo, "FORM"],
+      [uploaded.requestNos[0], "UPLOAD"],
+      [manual.requestNo, "FORM"],
+    ]);
+    // Request IDs were given in the order received and never change.
+    expect([manual.requestNo, uploaded.requestNos[0], late.requestNo]).toEqual(["SR-2026-00001", "SR-2026-00002", "SR-2026-00003"]);
+    // Uploaded and manual requests are the same kind of record: lines, availability and the In-charge's columns.
+    for (const r of list.rows) {
+      expect(r.items).toHaveLength(1);
+      expect(r.items[0].availability.requested).toBeGreaterThan(0);
+      expect(r).toMatchObject({ status: null, transportMode: null, remarks: null });
+    }
+  });
+
+  it("the list's version moves when a request is added, edited or deleted, so an open All Requests refreshes itself", async () => {
+    const v0 = await requestsVersion();
+    const r = await newRequest(1);
+    const v1 = await requestsVersion();
+    expect(v1).not.toBe(v0);
+    await patchRequest(r.id, { status: "PENDING" });
+    const v2 = await requestsVersion();
+    expect(v2).not.toBe(v1);
+    await deleteRequest(r.id);
+    expect(await requestsVersion()).not.toBe(v2);
   });
 
   it("filters by Live Status, including requests whose status isn't set yet", async () => {

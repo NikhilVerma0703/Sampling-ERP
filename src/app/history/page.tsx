@@ -114,7 +114,7 @@ function RequestCard({ r, p }: { r: HistoryRequest; p: HistoryParams }) {
             </Link>
             <span className="text-sm text-gray-500">{formatDay(r.requestDate)}</span>
             <StatusBadge status={r.status} other={r.statusOther} />
-            <Badge tone="gray">{r.source === "UPLOAD" ? "Excel upload" : "Request form"}</Badge>
+            <Badge tone="gray">{r.source === "UPLOAD" ? "Excel upload" : "Manual entry"}</Badge>
           </div>
           <div className="mt-1 text-sm">
             <span className="text-gray-500">Customer </span>

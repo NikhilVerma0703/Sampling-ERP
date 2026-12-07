@@ -9,6 +9,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFieldArray, useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -27,13 +28,22 @@ import { SpecSelect } from "./SpecSelect";
 
 export type SpecLists = { sizes: string[]; thicknesses: string[]; finishes: string[] };
 
+/**
+ * After Save: "stay" clears the form for the next request (Request Intake → Request Form);
+ * "list" goes to All Requests, where the new request is highlighted at the top (Add Manual Request).
+ */
+export type AfterSave = "stay" | "list";
+
 type Props = {
   colours: PickerColour[];
   series: { id: string; name: string }[];
   specs: SpecLists;
   /** Stock balance by "colourId|sizeKey|thicknessKey|finishKey". */
   stock: Record<string, number>;
+  /** Salesperson names already on requests, offered as suggestions so a name is spelt the same way every time. */
+  salespersons?: string[];
   today: string;
+  afterSave?: AfterSave;
 };
 
 const emptySpec = () => ({ size: "", thickness: "", finish: "", quantity: "" as unknown as number, remarks: "" });
@@ -44,7 +54,8 @@ export function stockKey(colourId: string, size: string, thickness: string, fini
   return `${colourId}|${a.spec.key}|${b.spec.key}|${c.spec.key}`;
 }
 
-export function RequestForm({ colours: initialColours, series, specs, stock, today }: Props) {
+export function RequestForm({ colours: initialColours, series, specs, stock, salespersons = [], today, afterSave = "stay" }: Props) {
+  const router = useRouter();
   const [colours, setColours] = useState(initialColours);
   const [addOpen, setAddOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ id: string; requestNo: string } | null>(null);
@@ -103,6 +114,13 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
     if (!res.ok) {
       toast.error(res.error);
       for (const [k, m] of Object.entries(res.fieldErrors ?? {})) form.setError(k as never, { message: m });
+      return;
+    }
+    if (afterSave === "list") {
+      toast.success(`${res.data.requestNo} saved: it is at the top of All Requests`);
+      // Stay locked while All Requests loads, so the request can't be saved twice.
+      savingRef.current = true;
+      router.push(`/requests?new=${encodeURIComponent(res.data.id)}`);
       return;
     }
     toast.success(res.message);
@@ -177,7 +195,12 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
             <input className="input" aria-invalid={!!err.customerName} placeholder="Customer / project" {...form.register("customerName")} />
           </Field>
           <Field label="Salesperson" required error={err.salesperson?.message}>
-            <input className="input" aria-invalid={!!err.salesperson} placeholder="Name" {...form.register("salesperson")} />
+            <input className="input" aria-invalid={!!err.salesperson} placeholder="Name" list="salesperson-names" autoComplete="off" {...form.register("salesperson")} />
+            <datalist id="salesperson-names">
+              {salespersons.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
           </Field>
         </div>
       </Card>
@@ -242,6 +265,11 @@ export function RequestForm({ colours: initialColours, series, specs, stock, tod
       </Card>
 
       <div className="sticky bottom-0 z-20 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
+        {afterSave === "list" && (
+          <Link href="/requests" className="btn-ghost mr-auto">
+            Cancel
+          </Link>
+        )}
         <button type="button" className="btn-secondary" onClick={downloadExcel} disabled={downloading || fields.length === 0}>
           <Download className="h-4 w-4" /> {downloading ? "Preparing…" : "Download as Excel"}
         </button>

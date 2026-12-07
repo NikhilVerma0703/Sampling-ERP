@@ -157,7 +157,7 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
                   {r.upload.fileName}
                 </Link>
               ) : (
-                "Entered in form"
+                "Manual entry"
               )}
             </dd>
             <dt className="text-gray-500">Received</dt>
@@ -417,7 +417,7 @@ const VALUE_LABEL: Record<string, string> = {
   COURIER: "Courier",
   BY_HAND: "By hand",
   CONTAINER: "Container",
-  FORM: "Request form",
+  FORM: "Manual entry",
   UPLOAD: "Excel upload",
 };
 

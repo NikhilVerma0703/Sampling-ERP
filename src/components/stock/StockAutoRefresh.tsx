@@ -9,9 +9,21 @@ import { useRouter } from "next/navigation";
  * count) every `intervalMs` while the tab is visible, and right away when the
  * tab comes back into view. Only when the version has moved does it refresh:
  * `onChange` if given, otherwise the server data of the page (router.refresh,
- * which keeps what is typed, open or expanded on the page).
+ * which keeps what is typed, open or expanded on the page). `url` picks the
+ * version polled: stock only (the default), or /api/requests/version, which
+ * also moves when requests are added, edited or deleted.
  */
-export function StockAutoRefresh({ version, onChange, intervalMs = 15_000 }: { version?: string; onChange?: () => void; intervalMs?: number }) {
+export function StockAutoRefresh({
+  version,
+  onChange,
+  intervalMs = 15_000,
+  url = "/api/stock/version",
+}: {
+  version?: string;
+  onChange?: () => void;
+  intervalMs?: number;
+  url?: string;
+}) {
   const router = useRouter();
   const last = useRef<string | undefined>(version);
   const changed = useRef(onChange);
@@ -28,7 +40,7 @@ export function StockAutoRefresh({ version, onChange, intervalMs = 15_000 }: { v
       if (busy || document.visibilityState !== "visible") return;
       busy = true;
       try {
-        const res = await fetch("/api/stock/version", { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) return;
         const { version: now } = (await res.json()) as { version: string };
         const before = last.current;
@@ -53,7 +65,7 @@ export function StockAutoRefresh({ version, onChange, intervalMs = 15_000 }: { v
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [intervalMs, router]);
+  }, [intervalMs, router, url]);
 
   return null;
 }

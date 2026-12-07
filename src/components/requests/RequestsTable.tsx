@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, Layers, MessageSquareText, Pencil, Trash2, Truck } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, Layers, MessageSquareText, PenLine, Pencil, Trash2, Truck } from "lucide-react";
 import { patchRequestAction, requestEditOptionsAction } from "@/app/actions/requests";
 import { AvailabilityBadge, Badge, StatusBadge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
@@ -75,6 +76,18 @@ export function RequestsTable({
   const [deleteRow, setDeleteRow] = useState<RequestListRow | null>(null);
   // Colours and spec lists for the Edit dialog: fetched the first time it opens, not on every list load.
   const [options, setOptions] = useState<EditOptions | null>(null);
+
+  // A request just added with Add Manual Request (?new=<id>): highlighted at the top. The
+  // parameter is taken off the address straight away, so sorting, filtering or a reload
+  // don't carry it along.
+  const searchParams = useSearchParams();
+  const [justAdded] = useState(() => searchParams.get("new"));
+  useEffect(() => {
+    if (!justAdded) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("new");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+  }, [justAdded]);
 
   const openEdit = (r: RequestListRow) => {
     setEditRow(r);
@@ -164,10 +177,13 @@ export function RequestsTable({
       meta: { label: "Request ID", pin: { side: "left", offset: W_EXPAND + W_SNO, edge: true } },
       enableHiding: false,
       cell: ({ row }) => (
-        <Link href={`/requests/${row.original.id}`} className="request-link group" title={`Open ${row.original.requestNo}: full details, availability and dispatches`}>
-          {row.original.requestNo}
-          <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
-        </Link>
+        <span className="inline-flex items-center gap-1.5">
+          <Link href={`/requests/${row.original.id}`} className="request-link group" title={`Open ${row.original.requestNo}: full details, availability and dispatches`}>
+            {row.original.requestNo}
+            <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </Link>
+          {row.original.id === justAdded && <Badge tone="green">New</Badge>}
+        </span>
       ),
     },
     {
@@ -321,12 +337,14 @@ export function RequestsTable({
             </Badge>
           </Link>
         ) : (
-          <Badge tone="gray">Form</Badge>
+          <Badge tone="gray" title="Entered by hand: Add Manual Request or the Request Form">
+            <PenLine className="h-3 w-3" /> Manual
+          </Badge>
         ),
     },
     {
       accessorKey: "createdAt",
-      header: () => <SortHeader label="Received" sortKey="createdAt" defaultDir="desc" />,
+      header: () => <SortHeader label="Received" sortKey="createdAt" defaultDir="desc" isDefault />,
       meta: { label: "Received" },
       cell: ({ row }) => {
         const [day, time] = formatDateTime(row.original.createdAt).split(", ");
@@ -384,6 +402,7 @@ export function RequestsTable({
         columns={columns}
         data={rows}
         getRowId={(r) => r.id}
+        rowClassName={(r) => (r.id === justAdded ? "bg-emerald-50 hover:bg-emerald-100" : undefined)}
         renderSubRow={(row) => (
           <div className="space-y-2">
             <ItemsAvailabilityTable items={row.original.items} numberPrefix={String(sno(row.index))} stockLines={stockLines} hideOpenDemand />
@@ -414,7 +433,7 @@ export function RequestsTable({
             />
             <FilterSelect paramKey="transport" placeholder="Any transport" options={TRANSPORT_MODES.map((m) => ({ value: m, label: TRANSPORT_MODE_LABEL[m] }))} />
             <FilterSelect paramKey="salesperson" placeholder="All salespersons" options={salespersons.map((s) => ({ value: s, label: s }))} />
-            <FilterSelect paramKey="source" placeholder="Any source" options={[{ value: "UPLOAD", label: "Excel upload" }, { value: "FORM", label: "Form" }]} />
+            <FilterSelect paramKey="source" placeholder="Any source" options={[{ value: "UPLOAD", label: "Excel upload" }, { value: "FORM", label: "Manual entry" }]} />
             <DateFilter paramKey="from" label="From" />
             <DateFilter paramKey="to" label="To" />
           </FilterForm>

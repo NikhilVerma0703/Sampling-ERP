@@ -193,10 +193,24 @@ export function DateFilter({ paramKey, label }: { paramKey: string; label: strin
 }
 
 /** Clickable column header that toggles ?sort=…&dir=… */
-export function SortHeader({ label, sortKey, className, defaultDir = "asc" }: { label: string; sortKey: string; className?: string; defaultDir?: "asc" | "desc" }) {
+export function SortHeader({
+  label,
+  sortKey,
+  className,
+  defaultDir = "asc",
+  isDefault,
+}: {
+  label: string;
+  sortKey: string;
+  className?: string;
+  defaultDir?: "asc" | "desc";
+  /** The list's own order when no column is picked: shown as the active sort then. */
+  isDefault?: boolean;
+}) {
   const { update, sp } = useQueryUpdater();
-  const active = sp.get("sort") === sortKey;
-  const dir = sp.get("dir") === "desc" ? "desc" : sp.get("dir") === "asc" ? "asc" : null;
+  const byDefault = !!isDefault && !sp.get("sort");
+  const active = sp.get("sort") === sortKey || byDefault;
+  const dir = sp.get("dir") === "desc" ? "desc" : sp.get("dir") === "asc" ? "asc" : byDefault ? defaultDir : null;
   const Icon = !active ? ArrowUpDown : dir === "desc" ? ArrowDown : ArrowUp;
   return (
     <button

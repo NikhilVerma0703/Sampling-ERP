@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         base.availability && `Availability: ${AVAILABILITY_FILTER[base.availability] ?? base.availability}`,
         base.transport && `Mode of Transport: ${TRANSPORT_MODE_LABEL[base.transport] ?? base.transport}`,
         base.salesperson && `Salesperson: ${base.salesperson}`,
-        base.source && `Source: ${base.source === "UPLOAD" ? "Excel upload" : "Form"}`,
+        base.source && `Source: ${base.source === "UPLOAD" ? "Excel upload" : "Manual entry"}`,
         (base.from || base.to) && `Request date: ${base.from ? formatDay(base.from) : "any"} to ${base.to ? formatDay(base.to) : "any"}`,
       ],
       "All requests (no filters)",
