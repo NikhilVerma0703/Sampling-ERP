@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "next dev -p 3400",
+    "dev:test": "node scripts/with-test-db.mjs next dev -p 3401",
     "build": "prisma generate && next build",
     "start": "next start -p 3400",
     "typecheck": "tsc --noEmit",
@@ -20,6 +21,7 @@
     "db:reset": "prisma migrate reset",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:studio": "prisma studio",
+    "db:sample": "node scripts/with-test-db.mjs prisma migrate deploy && node scripts/with-test-db.mjs tsx scripts/sample-data.ts",
     "import:colours": "tsx --env-file=.env scripts/import-colours.ts"
   },
   "prisma": {

@@ -65,11 +65,33 @@ npm run dev
 
 Open http://localhost:3400.
 
+### Sample data (test database only)
+
+Your real database starts empty: only the colours you import, and the requests and stock you enter. To try every screen with realistic figures, load the sample data into the separate **test** database (`TEST_DATABASE_URL` in `.env`, see *3. Tests*). It never goes into your real database.
+
+```powershell
+npm run db:sample
+```
+
+This empties the test database, then loads about five months of sample activity ending today: about 150 requests (Excel uploads and Request Form), stock receipts and adjustments, dispatches, and status changes. Everything goes through the app's own rules, so stock, the ledger, history and MIS all agree. Run it again at any time to start fresh.
+
+Then start the app on the test database:
+
+```powershell
+npm run dev:test
+```
+
+Open http://localhost:3401. Your real data is still at http://localhost:3400 with `npm run dev`. Stop one before starting the other, because both use the same `.next` build folder.
+
+`npm run test:db` also empties the test database, so run `npm run db:sample` again after it.
+
 ### Everyday commands
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Development server on port 3400 |
+| `npm run db:sample` | Empty the **test** database and load the sample data into it |
+| `npm run dev:test` | Development server on the **test** database, port 3401 |
 | `npm run build` then `npm start` | Production build and server |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests (no database needed) |
@@ -293,7 +315,10 @@ prisma/
   schema.prisma          data model
   migrations/            SQL migrations (incl. CHECK constraints)
   seed.ts                standard sizes / thicknesses / finishes
-scripts/import-colours.ts
+scripts/
+  import-colours.ts      colour master import from the command line
+  sample-data.ts         sample data for the test database (npm run db:sample)
+  with-test-db.mjs       runs a command on the test database instead of the real one
 src/
   app/                   pages, server actions (app/actions), API routes (templates, exports, dispatch PDF, MIS exports)
   components/            UI by module: colours, requests, uploads, inventory, stock, history, mis, layout, ui
