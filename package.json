@@ -22,6 +22,8 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:sample": "node scripts/with-test-db.mjs prisma migrate deploy && node scripts/with-test-db.mjs tsx scripts/sample-data.ts",
+    "db:sample:real": "tsx --env-file=.env scripts/sample-data.ts --real-db",
+    "db:sample:clear": "tsx --env-file=.env scripts/sample-data.ts --clear",
     "import:colours": "tsx --env-file=.env scripts/import-colours.ts"
   },
   "prisma": {

@@ -1,31 +1,101 @@
-// Sample data for the TEST database: about five months of realistic sampling
-// activity (requests, Excel uploads, stock receipts, adjustments, dispatches and
-// status changes) ending today, so every screen and MIS report shows real figures.
+// Sample data: about five months of realistic sampling activity on your real
+// colour master (every colour of the colour master Excel, 182 of them): stock
+// of every colour, requests (Request Form Excel files, combined Excel sheets
+// and manual entries), stock receipts and adjustments, dispatches, status
+// changes and edits, ending today, so every screen, chart and MIS report shows
+// real figures.
 //
-//   npm run db:sample     wipes the test database, then loads the sample data
-//   npm run dev:test      runs the app on the test database at http://localhost:3401
+// TEST database (scripts/with-test-db.mjs; the name must end in "_test"):
+//   npm run db:sample                              wipes the test database, imports the colour master, loads the sample data
+//   npm run db:sample -- "<colour master.xlsx>"    the same, with the colour master from that file
+//   npm run dev:test                               runs the app on the test database at http://localhost:3401
 //
-// It only ever runs against a database whose name ends in "_test" (see
-// scripts/with-test-db.mjs); your real database is never touched. Everything
-// goes through the app's own services, so the stock ledger, balances and
-// history obey the same rules as real use. The data is the same on every run
-// for a given day, and it moves with the calendar: it always ends today.
-import { flatRequestSheet } from "../tests/helpers/request-form";
-import { colourLabel } from "../src/lib/domain/colours";
+// REAL database (DATABASE_URL), to try the app at http://localhost:3400 with `npm run dev`:
+//   npm run db:sample:real                         loads the sample data; your colour master stays as it is
+//   npm run db:sample:clear                        lists what would be removed (dry run)
+//   npm run db:sample:clear -- --apply             removes every request, stock line, dispatch and upload again,
+//                                                  leaving only the colour master: do this before real use
+// Both refuse to touch a real database that has requests or stock of its own
+// (anything not loaded by this script), so real work can't be wiped by them.
+// Once real use starts, don't load sample data again.
+//
+// The colour master is read with the Colour Master page's own importer: the
+// rows it would leave unticked for review are left out, exactly like
+// `npm run import:colours -- <file> --apply`. The file is the one given on the
+// command line, else COLOUR_MASTER_FILE in .env, else
+// "PACIFIC Colors _ Master Sheet.xlsx" in your Downloads folder. (The real
+// database keeps the colours it already has; the file is read only if it has none.)
+//
+// Everything goes through the app's own services, so the stock ledger,
+// balances and history obey the same rules as real use. The data is the same
+// on every run for a given day, and it moves with the calendar: it always ends today.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fillRequestForm, flatRequestSheet, type FilledLine } from "../tests/helpers/request-form";
+import { ColourMatcher, colourLabel } from "../src/lib/domain/colours";
 import { todayIso } from "../src/lib/domain/dates";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecResult } from "../src/lib/domain/normalize";
-import { createColour, updateColour } from "../src/lib/server/colours";
+import { parseColourMaster } from "../src/lib/excel/master-parser";
+import { buildRequestTemplate } from "../src/lib/excel/request-template";
+import { applyMasterImport, listColours, planMasterImport } from "../src/lib/server/colours";
 import { prisma } from "../src/lib/server/db";
 import { createStockEntry } from "../src/lib/server/inventory";
-import { createDispatch, createRequest, patchRequest } from "../src/lib/server/requests";
+import { specLists } from "../src/lib/server/lookups";
+import { createDispatch, createRequest, patchRequest, updateRequestItem } from "../src/lib/server/requests";
 import { ensureStandardSpecs } from "../src/lib/server/specs";
 import { confirmUpload, previewUpload } from "../src/lib/server/uploads";
 
 const dbName = new URL(process.env.DATABASE_URL ?? "postgres://x/none").pathname.replace(/^\//, "");
-if (process.env.SAMPLING_ERP_TEST_DB !== "1" || !dbName.endsWith("_test")) {
-  console.error('Refusing to run: sample data goes only into the test database. Use "npm run db:sample".');
+const TEST = process.env.SAMPLING_ERP_TEST_DB === "1" && dbName.endsWith("_test");
+const MODE = process.argv.includes("--clear") ? "clear" : process.argv.includes("--real-db") ? "real" : TEST ? "test" : null;
+if (!MODE) {
+  console.error('Refusing to run. Use "npm run db:sample" (test database) or "npm run db:sample:real" (your real database).');
   process.exit(1);
 }
+
+/** Written when sample data is loaded, so the real-database commands know the activity in it is sample data. */
+const SAMPLE_MARKER = "SAMPLE-DATA";
+/** Everything except the colour master (series, colours, spec options) and the migrations. */
+const ACTIVITY_TABLES = ["dispatch_lines", "dispatches", "stock_transactions", "stock_entries", "stock_items", "request_items", "sample_requests", "request_uploads", "counters"];
+/** Audit entries of the colour master: kept when the activity is removed. */
+const MASTER_AUDIT = ["Series", "Colour", "ColourMaster"];
+
+/** How much activity the database holds, and whether it was loaded by this script. */
+async function activity() {
+  const [r] = await prisma.$queryRaw<Record<string, bigint>[]>`
+    SELECT (SELECT COUNT(*) FROM sample_requests) AS requests, (SELECT COUNT(*) FROM request_items) AS lines,
+           (SELECT COUNT(*) FROM request_uploads) AS uploads, (SELECT COUNT(*) FROM dispatches) AS dispatches,
+           (SELECT COUNT(*) FROM stock_items) AS "stockLines", (SELECT COUNT(*) FROM stock_entries) AS "stockEntries",
+           (SELECT COUNT(*) FROM stock_transactions) AS "stockMovements", (SELECT COUNT(*) FROM counters WHERE key = ${SAMPLE_MARKER}) AS marker`;
+  const { marker, ...counts } = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)]));
+  return { counts, total: Object.values(counts).reduce((s, n) => s + n, 0), sample: marker > 0 };
+}
+
+/** Stops unless the database's requests and stock (if any) were loaded by this script. */
+async function onlySampleActivity() {
+  const a = await activity();
+  if (a.total > 0 && !a.sample) {
+    console.error(
+      `"${dbName}" already has requests or stock that were not loaded as sample data:`,
+      a.counts,
+      "\nNothing was changed. Sample data only goes into a database without real activity.",
+    );
+    process.exit(1);
+  }
+  return a;
+}
+
+/** Removes every request, stock line, dispatch, upload and their history; the colour master stays. */
+async function wipeActivity() {
+  await prisma.$executeRawUnsafe(`TRUNCATE ${ACTIVITY_TABLES.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY`);
+  await prisma.$executeRawUnsafe(`DELETE FROM audit_logs WHERE entity NOT IN (${MASTER_AUDIT.map((e) => `'${e}'`).join(", ")})`);
+}
+
+const MASTER_FILE =
+  process.argv.slice(2).find((a) => !a.startsWith("--")) ||
+  process.env.COLOUR_MASTER_FILE ||
+  join(homedir(), "Downloads", "PACIFIC Colors _ Master Sheet.xlsx");
 
 // ─── deterministic randomness ───
 let seed = 20261205;
@@ -42,6 +112,10 @@ const weighted = <T,>(a: readonly T[], w: (x: T, i: number) => number) => {
   let r = rnd() * ws.reduce((s, x) => s + x, 0);
   for (let i = 0; i < a.length; i++) { r -= ws[i]; if (r <= 0) return a[i]; }
   return a[a.length - 1];
+};
+const shuffle = <T,>(a: T[]) => {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 };
 
 // ─── dates ───
@@ -62,30 +136,26 @@ const dmy = (s: string) => `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}`
 /** Timestamps are stored as UTC wall time. */
 const utc = (d: Date) => d.toISOString().replace("T", " ").replace("Z", "");
 
-// ─── master data ───
-const SERIES: Record<string, [string, string, number][]> = {
-  Aurora: [["1003", "Brilliant White", 9], ["1001", "Echo White", 8], ["1002", "Arva White", 5], ["1010", "Calacatta Gold", 8], ["1011", "Carrara Mist", 5], ["1012", "Statuario Ice", 4]],
-  Nebula: [["3001", "Alabaster", 5], ["3002", "Cloud Grey", 4], ["3003", "Concrete", 3], ["3004", "Ash", 4], ["3005", "Pebble", 2], ["3006", "Slate", 2]],
-  Kosmic: [["5071", "Paradise City", 5], ["5072", "Black Galaxy", 4], ["5073", "Star Dust", 3], ["5074", "Nero Marquina", 4], ["5075", "Emperador", 2], ["5076", "Ocean Blue", 1.5]],
-  Terra: [["7001", "Sahara Beige", 3], ["7002", "Desert Sand", 2.5], ["7003", "Travertine", 2], ["7004", "Terracotta", 1.5], ["7005", "Olive", 1], ["7006", "Ivory", 2]],
-  Glacier: [["9001", "Glacier White", 3], ["9002", "Frost Grey", 2], ["9003", "Polar Blue", 1.5], ["9004", "Arctic Pearl", 1]],
-};
-const DISCONTINUE = { code: "7005", on: monthStart(TODAY, 2) }; // Olive is dropped from the range two months ago.
+// ─── people, customers and wording ───
 const SIZES = ["5x10", "8x12", "7x3.5", "10x10"] as const;
 const THICK = ["20mm", "8mm"] as const;
 const FINISH = ["Polish", "Leather", "Honed", "Suede"] as const;
-const PEOPLE = ["Ravi Kumar", "Meera Shah", "Anil Verma", "Priya Nair", "Sunil Rao", "Kavita Joshi"];
-// Customer → the salesperson who usually handles the account.
+const PEOPLE = ["Ravi Kumar", "Meera Shah", "Anil Verma", "Priya Nair", "Sunil Rao", "Kavita Joshi", "Arjun Mehta", "Neha Kapoor"];
+// Customer → the salesperson who usually handles the account, and how often they ask.
 const CUSTOMERS: [string, number, number][] = [
   ["Acme Kitchens", 0, 10], ["Stone Co", 1, 9], ["Urban Homes", 2, 8], ["Metro Tiles", 4, 8], ["Skyline Interiors", 0, 7],
   ["Royal Builders", 2, 7], ["Green Valley Homes", 5, 6], ["Blue Ocean Designs", 4, 6], ["Prime Surfaces", 1, 6], ["Elite Kitchens", 3, 5],
   ["Classic Marble House", 1, 5], ["Nova Constructions", 2, 5], ["Sunrise Developers", 0, 4], ["Lotus Interiors", 3, 4], ["Zenith Architects", 3, 4],
   ["Heritage Homes", 3, 3], ["Coastal Living", 5, 3], ["Vertex Studio", 2, 3], ["Orchid Spaces", 5, 2], ["Hotel Grand Palace", 0, 2],
+  ["Signature Spaces", 6, 6], ["Casa Bella Interiors", 6, 5], ["The Kitchen Studio", 7, 5], ["Pinnacle Realty", 7, 4], ["Granite World", 6, 4],
+  ["Imperial Projects", 7, 3], ["Silverline Builders", 4, 3], ["Aashiyana Homes", 5, 3], ["Design Den", 6, 2], ["Crystal Bath & Kitchen", 7, 2],
+  ["Horizon Hospitality", 1, 2], ["Marble Arch Studio", 3, 2],
 ];
 // Requests per working day, by month (oldest first): steady growth, then a campaign this month.
-const RATE = [0.7, 0.85, 1.0, 1.15, 1.3, 2.6];
-const REQ_REMARKS = ["Urgent – architect meeting on Friday", "Send along with brochure", "Customer visiting showroom next week", "Kitchen project – 3BHK", "Hotel lobby project", "Please courier to site office"];
-const LINE_REMARKS = ["For island top", "Matching backsplash", "Customer comparing finishes", "Edge profile to be discussed", "Bathroom vanity"];
+const RATE = [2.0, 2.4, 2.8, 3.2, 3.6, 5.5];
+const REQ_REMARKS = ["Urgent – architect meeting on Friday", "Send along with brochure", "Customer visiting showroom next week", "Kitchen project – 3BHK", "Hotel lobby project", "Please courier to site office", "Villa project – client wants to compare whites", "Office reception counter"];
+const MANUAL_REMARKS = ["Requested on call by the architect", "WhatsApp from customer", "Salesperson called from site", "Told verbally at the showroom", "Email from customer, no form"];
+const LINE_REMARKS = ["For island top", "Matching backsplash", "Customer comparing finishes", "Edge profile to be discussed", "Bathroom vanity", "Staircase cladding", "Table top"];
 const COURIERS: [string, () => string][] = [
   ["Blue Dart", () => String(int(10000000000, 99999999999))],
   ["DTDC", () => `D${int(100000000, 999999999)}`],
@@ -93,15 +163,30 @@ const COURIERS: [string, () => string][] = [
   ["Professional Couriers", () => `PC${int(1000000, 9999999)}`],
 ];
 
-type Colour = { id: string; code: string; name: string; seriesName: string; pop: number; active: boolean };
+type Colour = {
+  id: string; code: string | null; name: string; seriesName: string; active: boolean;
+  /** Demand rank among active colours (1 = most requested); 0 for discontinued colours. */
+  rank: number; pop: number;
+  /** Ways this colour can be written in an Excel sheet and still be matched to it alone. */
+  texts: [string, number][];
+};
 type Combo = { size: string; thickness: string; finish: string };
-type Plan = { id: string; reqDate: string; due: string; kind: "full" | "split" | "complete" | "other" | "keep"; partialDone: boolean; salesperson: string };
+type Line = { c: Colour; s: Combo; qty: number; remark: string | null };
+type NewReq = { customer: string; salesperson: string; remarks: string | null; lines: Line[] };
+type Plan = {
+  id: string; reqDate: string; due: string; kind: "full" | "split" | "complete" | "other" | "keep"; partialDone: boolean; salesperson: string;
+  /** The day the In-charge sets Live Status to Pending (null = left blank until it is dispatched or closed). */
+  ack: string | null;
+  /** On the Pending day, the salesperson asks for more pieces of the first line. */
+  edit: boolean;
+};
 
 /** The parsed specification; the sample values are all valid, so a failure is a bug here. */
 const spec = (r: SpecResult) => {
   if (!r.ok) throw new Error(r.message);
   return r.spec;
 };
+const sizeValue = (s: string) => spec(normaliseSize(s)).value;
 
 const combo = (): Combo => ({
   size: weighted(SIZES, (_, i) => [50, 25, 13, 12][i]),
@@ -109,42 +194,104 @@ const combo = (): Combo => ({
   finish: weighted(FINISH, (_, i) => [58, 22, 12, 8][i]),
 });
 
+/** Reads the colour master workbook (before anything is wiped, so a bad file changes nothing). */
+async function readColourMaster() {
+  const stop = (message: string): never => {
+    console.error(`${message}\nGive the colour master's location:  npm run db:sample -- "<colour master.xlsx>"   (or set COLOUR_MASTER_FILE in .env)`);
+    process.exit(1);
+  };
+  if (!existsSync(MASTER_FILE)) stop(`Colour master not found: ${MASTER_FILE}`);
+  const parsed = await parseColourMaster(readFileSync(MASTER_FILE));
+  if (!parsed.ok) return stop(`${MASTER_FILE}: ${parsed.error}`);
+  return parsed.rows;
+}
+
 /** Empties every table of the test database (the migrations table is kept). */
 async function wipe() {
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   if (tables.length) await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
 }
 
+/** npm run db:sample:clear: removes the sample data from the real database, leaving the colour master. */
+async function clear() {
+  const a = await onlySampleActivity();
+  if (a.total === 0) {
+    await prisma.counter.deleteMany({ where: { key: SAMPLE_MARKER } });
+    console.log(`"${dbName}" has no requests, stock or dispatches: nothing to remove.`);
+    return;
+  }
+  if (!process.argv.includes("--apply")) {
+    console.log(`Sample data in "${dbName}" that would be removed (the colour master stays):`, a.counts);
+    console.log("Dry run: nothing was removed. To remove it:  npm run db:sample:clear -- --apply");
+    return;
+  }
+  await wipeActivity();
+  console.log(`Removed from "${dbName}":`, a.counts);
+  console.log("Only the colour master is left. The app starts empty, ready for real use.");
+}
+
 async function main() {
   const t0 = Date.now();
+  // The test database is rebuilt from the colour master file. The real database keeps the
+  // colours it has (they are the user's), and only reads the file when it has none.
+  const importMaster = MODE === "test" || (await prisma.colour.count()) === 0;
+  const masterRows = importMaster ? await readColourMaster() : null;
+  if (MODE === "real") await onlySampleActivity();
   console.log(`Loading sample data from ${START} to ${TODAY} into "${dbName}"…`);
-  await wipe();
+  console.log(importMaster ? `Colour master: ${MASTER_FILE}` : "Colour master: the colours already in the database (kept as they are)");
+  if (MODE === "test") await wipe();
+  else await wipeActivity();
+  await prisma.counter.create({ data: { key: SAMPLE_MARKER, value: 1 } });
   await ensureStandardSpecs();
-  const colours: Colour[] = [];
-  for (const [seriesName, list] of Object.entries(SERIES)) {
-    for (const [code, name, pop] of list) {
-      const c = await createColour(prisma, { seriesName, code, name, source: "MANUAL" });
-      colours.push({ id: c.id, code, name, seriesName, pop, active: true });
-    }
+
+  // ─── colour master: imported the way the Colour Master page imports it ───
+  let skipped: { series: string; code: string | null; name: string }[] = [];
+  if (masterRows) {
+    const plan = await planMasterImport(masterRows);
+    await applyMasterImport(masterRows, new Set(plan.filter((p) => p.defaultSelected).map((p) => p.id)));
+    skipped = plan.filter((p) => !p.defaultSelected && p.action !== "UNCHANGED");
+    await prisma.$executeRawUnsafe(`UPDATE audit_logs SET created_at = $1::timestamp`, SETUP); // colour master set-up
   }
-  await prisma.$executeRawUnsafe(`UPDATE audit_logs SET created_at = $1::timestamp`, SETUP); // colour master set-up
+  const dtos = await listColours();
+  const matcher = new ColourMatcher(dtos);
+  const resolves = (text: string, id: string) => { const m = matcher.match(text); return m.ok && m.colour.id === id; };
+
+  // Demand: active colours ranked in a fixed random order, a few best-sellers taking a large
+  // share and a long tail (some never asked for). Discontinued colours are still asked for
+  // now and then, from old catalogues.
+  const ranked = shuffle(dtos.filter((c) => c.status === "ACTIVE").map((c) => c.id));
+  const colours: Colour[] = dtos.map((c) => {
+    const rank = ranked.indexOf(c.id) + 1;
+    const texts: [string, number][] = [[colourLabel(c), 70]];
+    if (resolves(c.name, c.id)) texts.push([c.name, 20]);
+    if (c.code && resolves(c.code, c.id)) texts.push([c.code, 10]);
+    if (!resolves(texts[0][0], c.id)) throw new Error(`The label of ${c.name} does not match it back`);
+    return { id: c.id, code: c.code, name: c.name, seriesName: c.seriesName, active: c.status === "ACTIVE", rank, pop: rank ? 1 / rank ** 0.85 : 0.008, texts };
+  });
+  const colourById = new Map(colours.map((c) => [c.id, c]));
+  const active = colours.filter((c) => c.active).sort((a, b) => a.rank - b.rank);
+  const top = (n: number) => active.slice(0, n);
   const specByValue = new Map((await prisma.specOption.findMany()).map((s) => [s.id, s.value]));
-  const pickColour = () => weighted(colours.filter((c) => c.active), (c) => c.pop);
+  const pickColour = () => weighted(colours, (c) => c.pop);
+  const pickActive = () => weighted(active, (c) => c.pop);
+
+  // The blank Request Form (Excel) the salespersons fill in: the same builder as the download button.
+  const template = await buildRequestTemplate({ colours: dtos, ...(await specLists()), generatedOn: START });
 
   // ─── helpers ───
   let lot = 0;
-  const receipt = async (date: string, kind: "OPENING" | "RECEIPT", rows: (Combo & { code: string; qty: number })[], reference: string | null, remarks: string | null) => {
+  const receipt = async (date: string, kind: "OPENING" | "RECEIPT", rows: (Combo & { c: Colour; qty: number })[], reference: string | null, remarks: string | null) => {
     const seen = new Set<string>();
-    const uniq = rows.filter((r) => { const k = `${r.code}|${spec(normaliseSize(r.size)).value}|${r.thickness}|${r.finish}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    const uniq = rows.filter((r) => { const k = `${r.c.id}|${sizeValue(r.size)}|${r.thickness}|${r.finish}`; if (seen.has(k)) return false; seen.add(k); return true; });
     if (!uniq.length) return;
     await createStockEntry({
       kind, entryDate: date, reference, remarks,
-      rows: uniq.map((r, i) => ({ rowNumber: i + 1, colourText: r.code, size: r.size, thickness: r.thickness, finish: r.finish, quantity: String(r.qty), remarks: "" })),
+      rows: uniq.map((r, i) => ({ rowNumber: i + 1, colourText: colourLabel(r.c), colourId: r.c.id, size: r.size, thickness: r.thickness, finish: r.finish, quantity: String(r.qty), remarks: "" })),
     });
   };
 
   const remaining = async (requestId: string) => {
-    const items = await prisma.requestItem.findMany({ where: { requestId } });
+    const items = await prisma.requestItem.findMany({ where: { requestId }, orderBy: { lineNo: "asc" } });
     return Promise.all(items.map(async (it) => {
       const st = await prisma.stockItem.findFirst({ where: { colourId: it.colourId, sizeId: it.sizeId, thicknessId: it.thicknessId, finishId: it.finishId } });
       return { id: it.id, left: it.quantity - it.issuedQty, stock: st?.quantity ?? 0 };
@@ -184,72 +331,102 @@ async function main() {
     }
   };
 
-  // ─── opening stock, on the first day ───
+  // ─── opening stock, on the first day: every colour of the master ───
   let since = new Date(Date.now() - 1);
-  const byPop = [...colours].sort((a, b) => b.pop - a.pop);
+  // A few slow-moving active colours have no samples in the room at all.
+  const neverStocked = new Set(shuffle(active.slice(60).map((c) => c.id)).slice(0, 5));
   await receipt(START, "OPENING", [
-    ...colours.map((c) => ({ code: c.code, size: "5x10", thickness: "20mm", finish: "Polish", qty: int(25, 50) })),
-    ...byPop.slice(0, 14).flatMap((c) => [
-      { code: c.code, size: "8x12", thickness: "20mm", finish: "Polish", qty: int(10, 25) },
-      { code: c.code, size: "5x10", thickness: "20mm", finish: "Leather", qty: int(8, 20) },
+    ...active.filter((c) => !neverStocked.has(c.id)).map((c) => ({ c, size: "5x10", thickness: "20mm", finish: "Polish", qty: int(15, 45) })),
+    ...top(45).flatMap((c) => [
+      { c, size: "8x12", thickness: "20mm", finish: "Polish", qty: int(8, 22) },
+      { c, size: "5x10", thickness: "20mm", finish: "Leather", qty: int(6, 18) },
     ]),
-    ...byPop.slice(0, 8).map((c) => ({ code: c.code, size: "7x3.5", thickness: "20mm", finish: "Polish", qty: int(10, 20) })),
-    ...byPop.slice(0, 6).map((c) => ({ code: c.code, size: "5x10", thickness: "8mm", finish: "Polish", qty: int(6, 15) })),
+    ...top(25).map((c) => ({ c, size: "7x3.5", thickness: "20mm", finish: "Polish", qty: int(8, 18) })),
+    ...top(15).map((c) => ({ c, size: "5x10", thickness: "8mm", finish: "Polish", qty: int(5, 12) })),
+    ...top(12).map((c) => ({ c, size: "5x10", thickness: "20mm", finish: "Honed", qty: int(4, 10) })),
+    ...top(6).map((c) => ({ c, size: "10x10", thickness: "20mm", finish: "Suede", qty: int(3, 8) })),
+    // Discontinued colours: what is left of them in the sample room.
+    ...colours.filter((c) => !c.active && rnd() < 0.75).map((c) => ({ c, size: "5x10", thickness: "20mm", finish: "Polish", qty: int(1, 10) })),
   ], `Opening count ${longDate(START)}`, "Physical count of the sample room");
   await backdate(START, since);
 
   const plans: Plan[] = [];
-  let requests = 0, uploads = 0;
+  let requests = 0, manual = 0, formFiles = 0, combinedFiles = 0, edits = 0;
+
+  const newPlan = (id: string, d: string, salesperson: string) => {
+    const roll = rnd();
+    const kind: Plan["kind"] = roll < 0.72 ? "full" : roll < 0.83 ? "split" : roll < 0.91 ? "complete" : roll < 0.96 ? "other" : "keep";
+    const lead = kind === "complete" ? int(3, 10) : kind === "other" ? int(2, 6) : weighted([1, 2, 3, 4, 5], (_, i) => [30, 30, 20, 12, 8][i]);
+    const ack = rnd() < 0.65 || kind === "keep" ? nextWorkday(addDays(d, 1)) : null;
+    plans.push({ id, reqDate: d, due: nextWorkday(addDays(d, lead)), kind, partialDone: false, salesperson, ack, edit: !!ack && rnd() < 0.05 });
+    requests++;
+  };
 
   for (let d = START; d <= TODAY; d = addDays(d, 1)) {
     since = new Date(Date.now() - 1);
     const sunday = dow(d) === 0;
 
-    if (d === DISCONTINUE.on) {
-      const c = colours.find((x) => x.code === DISCONTINUE.code)!;
-      await updateColour(prisma, c.id, { name: c.name, code: c.code, status: "DISCONTINUED", notes: "Dropped from the range" });
-      c.active = false;
-    }
-
     // New arrivals on the 1st of each month.
     if (d.endsWith("-01") && d !== START) {
-      await receipt(d, "RECEIPT", Array.from({ length: 8 }, () => ({ code: pickColour().code, ...combo(), qty: int(10, 30) })), `New arrivals lot NA-${d.slice(5, 7)}`, "Monthly factory samples");
+      await receipt(d, "RECEIPT", Array.from({ length: 12 }, () => ({ c: pickActive(), ...combo(), qty: int(10, 30) })), `New arrivals lot NA-${d.slice(5, 7)}`, "Monthly factory samples");
     }
 
     // Monday: restock what open requests are short of (rare specs are restocked less reliably).
     if (dow(d) === 1) {
       const open = await prisma.requestItem.findMany({
-        where: { request: { status: "PENDING" } },
-        include: { colour: true },
+        where: { request: { OR: [{ status: null }, { status: "PENDING" }] } },
+        orderBy: [{ request: { requestNo: "asc" } }, { lineNo: "asc" }],
       });
-      const need = new Map<string, { code: string; size: string; thickness: string; finish: string; left: number; key: string[] }>();
+      const need = new Map<string, { c: Colour; size: string; thickness: string; finish: string; left: number; key: string[] }>();
       for (const it of open) {
-        if (it.colour.status !== "ACTIVE" || it.issuedQty >= it.quantity) continue;
+        const c = colourById.get(it.colourId)!;
+        if (!c.active || it.issuedQty >= it.quantity) continue;
         const key = [it.colourId, it.sizeId, it.thicknessId, it.finishId];
         const k = key.join("|");
-        const e = need.get(k) ?? { code: it.colour.code!, size: specByValue.get(it.sizeId)!, thickness: specByValue.get(it.thicknessId)!, finish: specByValue.get(it.finishId)!, left: 0, key };
+        const e = need.get(k) ?? { c, size: specByValue.get(it.sizeId)!, thickness: specByValue.get(it.thicknessId)!, finish: specByValue.get(it.finishId)!, left: 0, key };
         e.left += it.quantity - it.issuedQty;
         need.set(k, e);
       }
-      const rows: (Combo & { code: string; qty: number })[] = [];
+      const rows: (Combo & { c: Colour; qty: number })[] = [];
       for (const e of need.values()) {
         const st = await prisma.stockItem.findFirst({ where: { colourId: e.key[0], sizeId: e.key[1], thicknessId: e.key[2], finishId: e.key[3] } });
         const short = e.left - (st?.quantity ?? 0);
         const rare = e.size === "10×10" || e.finish === "Suede" || (e.thickness === "8mm" && e.finish !== "Polish");
-        if (short > 0 && rnd() < (rare ? 0.35 : 0.85)) rows.push({ code: e.code, size: e.size, thickness: e.thickness, finish: e.finish, qty: short + int(5, 15) });
+        if (short > 0 && rnd() < (rare ? 0.35 : 0.85)) rows.push({ c: e.c, size: e.size, thickness: e.thickness, finish: e.finish, qty: short + int(5, 15) });
       }
       if (rows.length) await receipt(d, "RECEIPT", rows, `Factory lot FL-${String(++lot).padStart(3, "0")}`, "Weekly replenishment");
     }
 
     // Adjustments on the 10th and 24th.
     if (d.endsWith("-10") || d.endsWith("-24")) {
-      const items = await prisma.stockItem.findMany({ where: { quantity: { gte: 4 } }, include: { colour: true } });
-      const it = pick(items);
-      const [direction, reason] = pick([["OUT", "Broken in handling"], ["OUT", "Damaged sample, not usable"], ["IN", "Physical count correction"], ["IN", "Sample returned by customer"]] as const);
-      await createStockEntry({
-        kind: "ADJUSTMENT", entryDate: d, reference: null, remarks: reason,
-        rows: [{ rowNumber: 1, colourText: it.colour.code!, size: specByValue.get(it.sizeId)!, thickness: specByValue.get(it.thicknessId)!, finish: specByValue.get(it.finishId)!, quantity: String(int(1, 3)), direction, remarks: reason }],
-      });
+      // In catalogue order (ids are random, so they would make each run pick differently).
+      const items = (await prisma.stockItem.findMany({ where: { quantity: { gte: 4 } } }))
+        .map((it) => ({ ...it, order: `${colourLabel(colourById.get(it.colourId)!)}|${specByValue.get(it.sizeId)}|${specByValue.get(it.thicknessId)}|${specByValue.get(it.finishId)}` }))
+        .sort((a, b) => a.order.localeCompare(b.order));
+      for (let n = 0; n < 2; n++) {
+        const it = pick(items);
+        const [direction, reason] = pick([["OUT", "Broken in handling"], ["OUT", "Damaged sample, not usable"], ["IN", "Physical count correction"], ["IN", "Sample returned by customer"]] as const);
+        await createStockEntry({
+          kind: "ADJUSTMENT", entryDate: d, reference: null, remarks: reason,
+          rows: [{ rowNumber: 1, colourText: colourLabel(colourById.get(it.colourId)!), colourId: it.colourId, size: specByValue.get(it.sizeId)!, thickness: specByValue.get(it.thicknessId)!, finish: specByValue.get(it.finishId)!, quantity: String(int(1, 3)), direction, remarks: reason }],
+        });
+      }
+    }
+
+    // The In-charge acknowledges yesterday's requests: Live Status → Pending (and the odd quantity change).
+    for (const p of plans) {
+      if (p.ack !== d) continue;
+      if (sunday) { p.ack = addDays(d, 1); continue; }
+      const r = await prisma.sampleRequest.findUniqueOrThrow({ where: { id: p.id }, include: { items: { orderBy: { lineNo: "asc" }, take: 1 } } });
+      if (r.status === null) await patchRequest(p.id, { status: "PENDING" });
+      const first = r.items[0];
+      if (p.edit && first && first.issuedQty === 0) {
+        await updateRequestItem(first.id, {
+          colourId: first.colourId, size: specByValue.get(first.sizeId)!, thickness: specByValue.get(first.thicknessId)!, finish: specByValue.get(first.finishId)!,
+          quantity: first.quantity + int(1, 3), remarks: "Quantity increased on the salesperson's call",
+        });
+        edits++;
+      }
     }
 
     // Work through requests that are due today.
@@ -283,41 +460,69 @@ async function main() {
       }
     }
 
-    // New requests (none on Sundays).
+    // New requests (none on Sundays): Request Form files emailed by salespersons, a combined
+    // sheet now and then, and requirements passed on verbally (Add Manual Request).
     if (!sunday) {
       const rate = RATE[Math.min(monthIndex(d), RATE.length - 1)];
       const count = Math.floor(rnd() * (2 * rate + 1));
-      const uploadsBySp = new Map<string, { customer: string; lines: { c: Colour; s: Combo; qty: number; remark: string | null }[] }[]>();
-      const created: { id: string; salesperson: string }[] = [];
+      const combined = new Map<string, NewReq[]>();
+      const uploadedFor = new Set<string>(); // salesperson|customer already in an Excel file today
       for (let k = 0; k < count; k++) {
         const [cust, owner] = weighted(CUSTOMERS, (c) => c[2]);
         const customer = cust === "Acme Kitchens" && rnd() < 0.25 ? "ACME KITCHENS" : cust; // same customer, typed differently
         const salesperson = rnd() < 0.8 ? PEOPLE[owner] : pick(PEOPLE);
         const used = new Set<string>();
-        const lines = Array.from({ length: weighted([1, 2, 3, 4], (_, i) => [50, 30, 14, 6][i]) }, () => {
+        const lines = Array.from({ length: weighted([1, 2, 3, 4, 5, 6], (_, i) => [38, 28, 17, 9, 5, 3][i]) }, (): Line | null => {
           const c = pickColour(); const s = combo();
           const key = `${c.id}|${s.size}|${s.thickness}|${s.finish}`;
           if (used.has(key)) return null;
           used.add(key);
           return { c, s, qty: weighted([1, 2, 3, 4, 5, 6, 8, 10], (_, i) => [14, 24, 20, 14, 10, 8, 6, 4][i]), remark: rnd() < 0.12 ? pick(LINE_REMARKS) : null };
-        }).filter((x): x is NonNullable<typeof x> => !!x);
-        const list = uploadsBySp.get(salesperson) ?? [];
-        if (rnd() < 0.6 && !list.some((x) => x.customer.toLowerCase() === customer.toLowerCase())) {
-          list.push({ customer, lines });
-          uploadsBySp.set(salesperson, list);
+        }).filter((x): x is Line => !!x);
+        const req: NewReq = { customer, salesperson, remarks: null, lines };
+        const fileKey = `${salesperson}|${customer.toLowerCase()}`;
+        const route = rnd();
+
+        if (route < 0.62 && !uploadedFor.has(fileKey)) {
+          uploadedFor.add(fileKey);
+          req.remarks = rnd() < 0.2 ? pick(REQ_REMARKS) : null;
+          if (route < 0.45) {
+            // The Request Form (Excel), filled in by the salesperson from its dropdowns and emailed in.
+            const filled = await fillRequestForm(template, {
+              requestDate: new Date(`${d}T00:00:00Z`), customerName: customer, salesperson, remarks: req.remarks,
+              lines: lines.map((l): FilledLine => [l.c.seriesName, colourLabel(l.c), sizeValue(l.s.size), l.s.thickness, l.s.finish, l.qty, l.remark]),
+            });
+            const name = weighted([
+              `Request Form - ${cust} - ${dmy(d)}.xlsx`,
+              `${salesperson.split(" ")[0]}_${cust.replace(/[^A-Za-z0-9]+/g, "_")}_${dmy(d)}.xlsx`,
+              `Sampling-Request-Form-${d}.xlsx`,
+            ], (_, i) => [50, 35, 15][i]);
+            const file = new File([new Uint8Array(filled)], name, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const preview = await previewUpload(file);
+            const res = await confirmUpload(file, { expectedHash: preview.fileHash, corrections: {}, excluded: [], acknowledgedDuplicates: Object.keys(preview.duplicates) });
+            formFiles++;
+            for (const r of await prisma.sampleRequest.findMany({ where: { uploadId: res.uploadId }, select: { id: true } })) newPlan(r.id, d, salesperson);
+          } else {
+            const list = combined.get(salesperson) ?? [];
+            list.push(req);
+            combined.set(salesperson, list);
+          }
         } else {
           const r = await createRequest({
-            requestDate: d, customerName: customer, salesperson, source: "FORM", remarks: rnd() < 0.2 ? pick(REQ_REMARKS) : null,
+            requestDate: d, customerName: customer, salesperson, source: "FORM",
+            remarks: rnd() < 0.35 ? pick(rnd() < 0.5 ? MANUAL_REMARKS : REQ_REMARKS) : null,
             lines: lines.map((l) => ({ colourId: l.c.id, size: spec(normaliseSize(l.s.size)), thickness: spec(normaliseThickness(l.s.thickness)), finish: spec(normaliseFinish(l.s.finish)), quantity: l.qty, remarks: l.remark })),
           });
-          created.push({ id: r.id, salesperson });
+          manual++;
+          newPlan(r.id, d, salesperson);
         }
       }
-      // One Excel file per salesperson for the day, imported through the upload screen's services.
-      for (const [salesperson, reqs] of uploadsBySp) {
+
+      // End of the day: a salesperson's requests sent together in one plain sheet (details on every row).
+      for (const [salesperson, reqs] of combined) {
         const rows = reqs.flatMap((r) => r.lines.map((l) => ({
           requestDate: d, customerName: r.customer, salesperson,
-          colour: weighted([colourLabel(l.c), l.c.name, l.c.code], (_, i) => [70, 20, 10][i]),
+          colour: weighted(l.c.texts, (t) => t[1])[0],
           size: l.s.size.replace("x", rnd() < 0.5 ? "x" : " x "), thickness: l.s.thickness, finish: l.s.finish, quantity: l.qty, remarks: l.remark,
         })));
         const corrections: Record<string, { colourId: string }> = {};
@@ -339,40 +544,43 @@ async function main() {
         const file = new File([new Uint8Array(buf)], `${salesperson.split(" ")[0]}_sample_requests_${dmy(d)}.xlsx`, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
         const preview = await previewUpload(file);
         const res = await confirmUpload(file, { expectedHash: preview.fileHash, corrections, excluded, acknowledgedDuplicates: Object.keys(preview.duplicates) });
-        uploads++;
-        for (const r of await prisma.sampleRequest.findMany({ where: { uploadId: res.uploadId }, select: { id: true } })) created.push({ id: r.id, salesperson });
-      }
-      for (const r of created) {
-        requests++;
-        const roll = rnd();
-        const kind: Plan["kind"] = roll < 0.74 ? "full" : roll < 0.84 ? "split" : roll < 0.92 ? "complete" : roll < 0.97 ? "other" : "keep";
-        const lead = kind === "complete" ? int(3, 10) : kind === "other" ? int(2, 6) : weighted([1, 2, 3, 4, 5], (_, i) => [30, 30, 20, 12, 8][i]);
-        plans.push({ id: r.id, reqDate: d, due: nextWorkday(addDays(d, lead)), kind, partialDone: false, salesperson: r.salesperson });
+        combinedFiles++;
+        for (const r of await prisma.sampleRequest.findMany({ where: { uploadId: res.uploadId }, orderBy: { requestNo: "asc" }, select: { id: true } })) newPlan(r.id, d, salesperson);
       }
     }
     await backdate(d, since);
+    if (d.endsWith("-15") || d === TODAY) console.log(`  … ${d}: ${requests} requests, ${dispatches} dispatches`);
   }
 
-  // The colour master was set up before the first day.
-  for (const t of ["series", "colours", "spec_options"]) await prisma.$executeRawUnsafe(`UPDATE ${t} SET created_at = $1::timestamp`, SETUP);
-  await prisma.$executeRawUnsafe(
-    `UPDATE colours SET updated_at = CASE WHEN status = 'ACTIVE' THEN $1::timestamp ELSE $2::timestamp END`,
-    SETUP, `${DISCONTINUE.on} 04:00:00`,
-  );
+  // The colour master was set up before the first day (an existing one keeps its own dates).
+  if (masterRows) {
+    for (const t of ["series", "colours", "spec_options"]) await prisma.$executeRawUnsafe(`UPDATE ${t} SET created_at = $1::timestamp`, SETUP);
+    await prisma.$executeRawUnsafe(`UPDATE colours SET updated_at = $1::timestamp`, SETUP);
+  }
   for (const t of ["sample_requests", "stock_items"]) await prisma.$executeRawUnsafe(`UPDATE ${t} SET updated_at = created_at WHERE updated_at < created_at`);
 
-  const status = await prisma.sampleRequest.groupBy({ by: ["status"], _count: { _all: true } });
+  const [status, requested, stock] = await Promise.all([
+    prisma.sampleRequest.groupBy({ by: ["status"], _count: { _all: true } }),
+    prisma.requestItem.findMany({ distinct: ["colourId"], select: { colourId: true } }),
+    prisma.stockItem.aggregate({ _count: { _all: true }, _sum: { quantity: true } }),
+  ]);
   console.log({
     from: START, to: TODAY,
-    colours: colours.length, requests, uploads, dispatches,
-    status: Object.fromEntries(status.map((s) => [s.status, s._count._all])),
+    colours: { total: colours.length, active: active.length, discontinued: colours.length - active.length, requested: requested.length, leftOutForReview: skipped.map((p) => `${p.series} ${p.code ?? "(no code)"} ${p.name}`) },
+    stock: { lines: stock._count._all, pieces: stock._sum.quantity ?? 0 },
+    requests, manualEntries: manual, requestFormFiles: formFiles, combinedSheets: combinedFiles, edits, dispatches,
+    status: Object.fromEntries(status.map((s) => [s.status ?? "NOT SET", s._count._all])),
     seconds: Math.round((Date.now() - t0) / 1000),
   });
 }
 
-main()
+(MODE === "clear" ? clear() : main())
   .then(() => {
-    console.log("Done. Start the app on the test database with: npm run dev:test  (http://localhost:3401)");
+    if (MODE === "test") console.log("Done. Start the app on the test database with: npm run dev:test  (http://localhost:3401)");
+    if (MODE === "real") {
+      console.log("Done. Open the app with: npm run dev  (http://localhost:3400). If it is already open, refresh the page.");
+      console.log("Before real use, remove the sample data again:  npm run db:sample:clear -- --apply");
+    }
     process.exit(0);
   })
   .catch((e) => {

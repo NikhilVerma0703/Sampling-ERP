@@ -65,15 +65,47 @@ npm run dev
 
 Open http://localhost:3400.
 
-### Sample data (test database only)
+### Sample data
 
-Your real database starts empty: only the colours you import, and the requests and stock you enter. To try every screen with realistic figures, load the sample data into the separate **test** database (`TEST_DATABASE_URL` in `.env`, see *3. Tests*). It never goes into your real database.
+Your real database starts empty: only the colours you import, and the requests and stock you enter. To try every screen with realistic figures, load the sample data into the separate **test** database (`TEST_DATABASE_URL` in `.env`, see *3. Tests*), or, while you are still trying the app, into your real database (see *Sample data in your real database* below).
 
 ```powershell
 npm run db:sample
 ```
 
-This empties the test database, then loads about five months of sample activity ending today: about 150 requests (Excel uploads and Request Form), stock receipts and adjustments, dispatches, and status changes. Everything goes through the app's own rules, so stock, the ledger, history and MIS all agree. Run it again at any time to start fresh.
+This empties the test database, then loads about five months of sample activity ending today on your **real colour master**: every colour of the colour master Excel (182 colours in 5 series, active and discontinued), read with the Colour Master page's own importer.
+
+- **Stock**: opening stock in 5×10 · 20mm · Polish for every active colour, more sizes and finishes for the best-sellers, leftovers of most discontinued colours, and a few slow colours with no samples at all. Then weekly replenishments, monthly new arrivals and adjustments.
+- **About 430 requests** (about 980 colour lines): Request Form (Excel) files emailed by salespersons, combined Excel sheets (with a corrected misspelling or an excluded note row now and then), and manual entries. Demand is realistic: a few best-selling colours, a long tail, some colours never asked for, and the odd request for a discontinued colour.
+- **What happens next**: Live Status set to Pending, dispatches (full and partial, by courier, by hand, container…), requests completed or put on hold, quantities changed, and requests still open today.
+
+Everything goes through the app's own rules, so stock, the ledger, history and MIS all agree. Run it again at any time to start fresh.
+
+The colour master is taken from `PACIFIC Colors _ Master Sheet.xlsx` in your Downloads folder. If it is somewhere else, give the file (or set `COLOUR_MASTER_FILE` in `.env`):
+
+```powershell
+npm run db:sample -- "C:\path\to\PACIFIC Colors _ Master Sheet.xlsx"
+```
+
+#### Sample data in your real database (optional)
+
+To try the same sample data at http://localhost:3400 with `npm run dev`, load it into your real database. Your colour master stays exactly as it is; only requests, stock, dispatches and uploads are added:
+
+```powershell
+npm run db:sample:real
+```
+
+**Before real use, remove it again.** This removes every request, stock line, dispatch and upload (including anything you entered while trying the app), and leaves only the colour master. Run it first without `--apply` to see what would be removed:
+
+```powershell
+npm run db:sample:clear
+```
+
+```powershell
+npm run db:sample:clear -- --apply
+```
+
+Both commands refuse to touch a database that has requests or stock of its own (anything not loaded as sample data), so real work can't be wiped by them. Once real use has started, don't load sample data again.
 
 Then start the app on the test database:
 
@@ -90,8 +122,10 @@ Open http://localhost:3401. Your real data is still at http://localhost:3400 wit
 | Command | What it does |
 |---|---|
 | `npm run dev` | Development server on port 3400 |
-| `npm run db:sample` | Empty the **test** database and load the sample data into it |
+| `npm run db:sample` | Empty the **test** database and load the sample data into it (all colours of the colour master Excel) |
 | `npm run dev:test` | Development server on the **test** database, port 3401 |
+| `npm run db:sample:real` | Load the same sample data into your **real** database (colour master kept) |
+| `npm run db:sample:clear -- --apply` | Remove the sample data from the real database before real use (without `--apply`: show what would go) |
 | `npm run build` then `npm start` | Production build and server |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests (no database needed) |
@@ -114,7 +148,7 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 | Request Intake | **Request Upload** | Upload the salespersons' Excel form (**Download Request Form (Excel)** gives the blank form to share; see *Request Form (Excel) for salespersons*). Every row is checked and shown before anything is saved (see below). A stock check shows, for every line, the exact stock and every other specification of the same colour in stock (see *Stock availability and alternatives*). |
 |  | **Request Form** | Enter a request received by phone or email. Pick any number of colours in one searchable *Colour Name* field. Each colour gets its own specifications (size, thickness, finish, quantity), and a colour can have more than one. Shows stock live as you type. It can also save the entry as a filled Excel form (the same Request Form). Also has the **Download Request Form (Excel)** button. |
 |  | **Upload History** | Every imported file: counts, what was corrected or excluded, and which requests it created. |
-| Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or the Request Form (**New request** and **Upload Excel** buttons on the page). Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search and filters (including "Not set" status, see *Filters and downloads*), sorting, paging, column choice, and Download Excel (.xlsx) / Download PDF. |
+| Request Management | **All Requests** | Every request, latest first, whether it came from an Excel upload or was entered by hand (**Add Manual Request** and **Upload Excel** buttons on the page; hand-entered requests are labelled *Manual entry*). S.No 1 is always the request received last. Requests are numbered (S.No) and their colour lines numbered under them (1.1, 1.2 …) in a ruled grid; expand one row or all to see each line's colour, size, thickness, finish, requested / issued / remaining / available / shortage. Live Status, Mode of Transport and Remarks start blank and are set by the In-charge right in the table. The last column, **Actions**, has **Edit** (the whole request: customer details, every colour line's colour / size / thickness / finish / quantity, status, transport, remarks; applied only on *Save changes*) and **Delete** (with a confirmation; see *Editing and deleting requests*). The header stays in view while scrolling, and S.No / Request ID (left) and Actions (right) stay put when the table scrolls sideways. Search and filters (including "Not set" status, see *Filters and downloads*), sorting, paging, column choice, and Download Excel (.xlsx) / Download PDF. |
 |  | **Request History / Search** | Every request ever recorded — pending, completed and dispatched — searched by customer and/or salesperson (partial, case-insensitive, with suggestions), date range, status and transport. Results are grouped by Request ID with each colour line, requested / issued / remaining, transport and remarks. Download Excel (.xlsx) / Download PDF of the same search. |
 |  | Request detail (opened from a request) | **Edit request** opens the same full Edit dialog as the table; lines can also be edited one at a time. Edit status (Not set / Pending / Completed / Dispatched / Other; new requests start Not set, which counts as open like Pending), transport (Courier → tracking no., By Hand → person, Container, Other), remarks and lines. Record dispatches, print dispatch slips (PDF). Expand a line for its stock options. Shows the colour as recorded, the stock when the line was entered, and the full status and change history with timestamps. |
 | Inventory | **Stock Balance** | Stock per Series + Code + Colour + Size + Thickness + Finish, with open demand and shortage. Listed in catalogue order with numbered headings: each series (1), each colour within it by code (1.1), each size of that colour (1.1.1), then all its thicknesses and finishes; series and colour headings show their combinations and pieces. Numbering follows the filters and runs across pages. Sorting by a column (balance, last movement…) shows a flat list instead. Filters, and Download Excel (.xlsx) / Download PDF (with the same S.No). |

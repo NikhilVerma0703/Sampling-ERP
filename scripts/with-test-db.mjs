@@ -28,7 +28,9 @@ if (process.env.DATABASE_URL) {
   }
 }
 
-const command = process.argv.slice(2).join(" ");
+// Arguments are passed on to a shell, so one with spaces (a file path) is quoted to stay one argument.
+const quote = (a) => (/[\s"&|<>^()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+const command = process.argv.slice(2).map(quote).join(" ");
 if (!command) {
   console.error("Usage: node scripts/with-test-db.mjs <command> [args]");
   process.exit(1);
