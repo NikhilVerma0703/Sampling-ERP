@@ -7,6 +7,9 @@ import { todayIso } from "@/lib/domain/dates";
 
 export const dynamic = "force-dynamic";
 
+/** Optional: the company name printed on the form's letterhead and page footer (COMPANY_NAME in .env). */
+const company = () => process.env.COMPANY_NAME?.trim() || null;
+
 const xlsxHeaders = (name: string) => ({
   "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "content-disposition": `attachment; filename="${name}"`,
@@ -16,7 +19,7 @@ const xlsxHeaders = (name: string) => ({
 /** The blank Sampling Request Form for salespersons, with today's colour master and options. */
 export async function GET() {
   const [colours, specs] = await Promise.all([listColours(), specLists()]);
-  const buf = await buildRequestTemplate({ colours, ...specs });
+  const buf = await buildRequestTemplate({ colours, ...specs, company: company() });
   return new NextResponse(new Uint8Array(buf), { headers: xlsxHeaders(`Sampling-Request-Form-${todayIso()}.xlsx`) });
 }
 
@@ -45,6 +48,6 @@ export async function POST(req: Request) {
   const parsed = requestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return new NextResponse("Invalid request", { status: 400 });
   const [colours, specs] = await Promise.all([listColours(), specLists()]);
-  const buf = await buildRequestTemplate({ colours, ...specs, request: parsed.data });
+  const buf = await buildRequestTemplate({ colours, ...specs, company: company(), request: parsed.data });
   return new NextResponse(new Uint8Array(buf), { headers: xlsxHeaders("Sampling-Request.xlsx") });
 }

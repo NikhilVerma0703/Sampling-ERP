@@ -53,6 +53,28 @@ export async function fillV2Form(template: Buffer | ArrayBuffer, f: FilledForm):
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+/**
+ * Fills a version 3.0 form (the first version 3 design, handed out until form
+ * version 3.1; tests/fixtures/request-form-v3.0.xlsx) at its fixed cells:
+ * Date of Request B7, Customer Name E7, Salesperson I7, Request Remarks B10,
+ * and the lines from row 17 in columns C (Series) to J (Remarks), skipping the
+ * Colour Code column E.
+ */
+export async function fillV30Form(template: Buffer | ArrayBuffer, f: FilledForm): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(template as ArrayBuffer);
+  const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+  const set = (address: string, v: unknown) => {
+    if (v !== null && v !== undefined) ws.getCell(address).value = v as ExcelJS.CellValue;
+  };
+  set("B7", f.requestDate);
+  set("E7", f.customerName);
+  set("I7", f.salesperson);
+  set("B10", f.remarks);
+  f.lines.forEach((line, i) => line?.forEach((v, c) => set(`${"CDFGHIJ"[c]}${17 + i}`, v)));
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 /** A plain sheet: Request Date | Customer Name | Salesperson | Colour Name | Size | Thickness | Finish Type | Quantity | Remarks. */
 export async function flatRequestSheet(rows: (string | number | Date | null)[][], sheetName = "Requests"): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
