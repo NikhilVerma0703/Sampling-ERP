@@ -6,11 +6,12 @@ import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { GET as exportStock } from "@/app/api/export/inventory/route";
 import { GET as exportRequests } from "@/app/api/export/requests/route";
+import { GET as exportRequestHistory } from "@/app/api/export/inventory/requested/[id]/route";
 import { groupNumber } from "@/lib/domain/stock-groups";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
 import { createColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
-import { createStockEntry, listStock, type StockRow } from "@/lib/server/inventory";
+import { combinationTitle, createStockEntry, getRequestHistory, getStockItem, listStock, type StockRow } from "@/lib/server/inventory";
 import { createRequest } from "@/lib/server/requests";
 import { ensureStandardSpecs } from "@/lib/server/specs";
 
@@ -218,5 +219,89 @@ describe("Download Excel (.xlsx) / Download PDF", () => {
     const res = await exportRequests(new NextRequest("http://localhost/api/export/requests?salesperson=Meera&format=pdf"));
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect((await PDFDocument.load(await res.arrayBuffer())).getTitle()).toBe("Sample Requests");
+  });
+});
+
+describe("Total Requested Qty and its Complete Details (lifetime demand per combination)", () => {
+  const polish = () => ({ size: spec(normaliseSize("5x10")), thickness: spec(normaliseThickness("20mm")), finish: spec(normaliseFinish("Polish")) });
+  const find = async (name: string, size: string, thickness: string, finish: string) =>
+    (await listStock({ all: true })).rows.find((r) => r.colourName === name && r.size === size && r.thickness === thickness && r.finish === finish)!;
+
+  it("adds up every request for the exact combination, whatever its Live Status, and lists them newest first", async () => {
+    const gold = await prisma.colour.findFirstOrThrow({ where: { code: "1010" } });
+    // Five requests for Aurora → Calacatta Gold → 5×10 → 20mm → Polish: 20 + 20 + 20 + 15 + 15 = 90 pcs.
+    const asked: [string, string, string, number, "PENDING" | "COMPLETED" | "DISPATCHED" | "OTHER" | null][] = [
+      ["2026-10-01", "Acme Kitchens", "Ravi Kumar", 20, "DISPATCHED"],
+      ["2026-10-15", "Stone Co", "Meera", 20, "COMPLETED"],
+      ["2026-11-02", "Lotus Interiors", "Ravi Kumar", 20, "OTHER"],
+      ["2026-11-20", "Acme Kitchens", "Anil", 15, "PENDING"],
+      ["2026-12-01", "Urban Homes", "Meera", 15, null],
+    ];
+    for (const [requestDate, customerName, salesperson, quantity, status] of asked) {
+      const r = await createRequest({ requestDate, customerName, salesperson, source: "FORM", lines: [{ colourId: gold.id, ...polish(), quantity }] });
+      if (status) await prisma.sampleRequest.update({ where: { id: r.id }, data: { status } });
+    }
+    // Not this combination: another finish of the same colour, and the same colour name in another series.
+    await createRequest({ requestDate: "2026-11-21", customerName: "Acme Kitchens", salesperson: "Anil", source: "FORM", lines: [{ colourId: gold.id, ...polish(), finish: spec(normaliseFinish("Honed")), quantity: 7 }] });
+    const twin = await createColour(prisma, { seriesName: "Nebula", code: "3010", name: "Calacatta Gold" });
+    await createRequest({ requestDate: "2026-11-22", customerName: "Stone Co", salesperson: "Meera", source: "FORM", lines: [{ colourId: twin.id, ...polish(), quantity: 9 }] });
+
+    const row = await find("Calacatta Gold", "5×10", "20mm", "Polish");
+    expect(row).toMatchObject({ seriesName: "Aurora", totalRequested: 90, requestCount: 5 });
+    expect(row.openDemand).toBe(50); // open demand counts only the open ones (not set, Pending, Other)
+    expect(await find("Brilliant White", "5×10", "20mm", "Polish")).toMatchObject({ totalRequested: 0, requestCount: 0 });
+
+    const history = (await getRequestHistory(row.id))!;
+    expect(combinationTitle(history.item)).toBe("AURORA → CALACATTA GOLD → 5×10 → 20MM → POLISH");
+    expect(history.total).toBe(90);
+    expect(history.rows.map((r) => [r.requestDate.toISOString().slice(0, 10), r.customerName, r.salesperson, r.quantity])).toEqual([
+      ["2026-12-01", "Urban Homes", "Meera", 15],
+      ["2026-11-20", "Acme Kitchens", "Anil", 15],
+      ["2026-11-02", "Lotus Interiors", "Ravi Kumar", 20],
+      ["2026-10-15", "Stone Co", "Meera", 20],
+      ["2026-10-01", "Acme Kitchens", "Ravi Kumar", 20],
+    ]);
+    expect(await getRequestHistory("no-such-combination")).toBeNull();
+
+    // A new request shows at once: the total is worked out from the requests each time.
+    await createRequest({ requestDate: "2026-12-05", customerName: "Lotus Interiors", salesperson: "Anil", source: "FORM", lines: [{ colourId: gold.id, ...polish(), quantity: 10 }] });
+    expect(await find("Calacatta Gold", "5×10", "20mm", "Polish")).toMatchObject({ totalRequested: 100, requestCount: 6 });
+    expect((await getRequestHistory(row.id))!.rows[0]).toMatchObject({ customerName: "Lotus Interiors", quantity: 10 });
+  });
+
+  it("downloads: Stock Balance carries the column after Free after demand; the history downloads in both formats", async () => {
+    const stock = await exportStock(new NextRequest("http://localhost/api/export/inventory"));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await stock.arrayBuffer());
+    const values: unknown[][] = [];
+    wb.worksheets[0].eachRow((r) => values.push((r.values as unknown[]).slice(1)));
+    expect(values[0].slice(8)).toEqual(["Balance (pcs)", "Open demand", "Free after demand", "Total requested qty"]);
+    expect(values.find((r) => r[3] === "Calacatta Gold" && r[5] === "5×10")?.[11]).toBe(100);
+
+    const row = await find("Calacatta Gold", "5×10", "20mm", "Polish");
+    const call = (qs = "") => exportRequestHistory(new NextRequest(`http://localhost/api/export/inventory/requested/${row.id}${qs}`), { params: Promise.resolve({ id: row.id }) });
+    const res = await call();
+    expect(res.headers.get("content-disposition")).toMatch(/filename="Request-History-Aurora-Calacatta-Gold-5x10-20mm-Polish-\d{4}-\d{2}-\d{2}\.xlsx"/);
+    const hw = new ExcelJS.Workbook();
+    await hw.xlsx.load(await res.arrayBuffer());
+    const rows: unknown[][] = [];
+    hw.worksheets[0].eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+    expect(rows[0]).toEqual(["S.No.", "Date of Request", "Customer Name", "Requested By", "Requested Quantity", "Request No."]);
+    expect(rows.slice(1).map((r) => [r[0], r[2], r[4]])).toEqual([
+      [1, "Lotus Interiors", 10],
+      [2, "Urban Homes", 15],
+      [3, "Acme Kitchens", 15],
+      [4, "Lotus Interiors", 20],
+      [5, "Stone Co", 20],
+      [6, "Acme Kitchens", 20],
+      [undefined, "Total", 100],
+    ]);
+    const pdf = await call("?format=pdf");
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect((await PDFDocument.load(await pdf.arrayBuffer())).getTitle()).toBe("Request History");
+
+    const missing = await exportRequestHistory(new NextRequest("http://localhost/api/export/inventory/requested/x"), { params: Promise.resolve({ id: "x" }) });
+    expect(missing.status).toBe(404);
+    expect(await getStockItem(row.id)).not.toBeNull();
   });
 });

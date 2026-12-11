@@ -9,7 +9,7 @@ import { listColours, listSeries } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { listStock, type StockListParams } from "@/lib/server/inventory";
 import { listSpecOptions } from "@/lib/server/specs";
-import { stockVersion } from "@/lib/server/stock-version";
+import { requestsVersion } from "@/lib/server/stock-version";
 import { intParam, param } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Stock Balance" };
@@ -30,7 +30,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     page: intParam(sp, "page", 1),
     pageSize: intParam(sp, "pageSize", 25),
   };
-  const version = await stockVersion();
+  // Open demand and Total requested qty depend on requests too: refresh when stock moves or a request is added, edited or deleted.
+  const version = await requestsVersion();
   const [data, series, colours, specs, totals] = await Promise.all([
     listStock(params),
     listSeries(),
@@ -46,13 +47,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Stock Balance"
-        description="One balance per Series + Code + Colour + Size + Thickness + Finish, listed series by series, colour by colour and size by size. Open demand = pieces still to issue on open requests (Live Status not set, Pending or Other)."
+        description="One balance per Series + Code + Colour + Size + Thickness + Finish, listed series by series, colour by colour and size by size. Open demand = pieces still to issue on open requests (Live Status not set, Pending or Other). Total requested qty = every piece ever requested for the combination, on requests of any status."
         actions={
           <ExportButtons href={`/api/export/inventory?${exportQs}`} />
         }
       />
       <SectionTabs section="inventory" />
-      <StockAutoRefresh version={version} />
+      <StockAutoRefresh version={version} url="/api/requests/version" />
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <StatCard label="Total pieces in stock" value={(totals._sum.quantity ?? 0).toLocaleString("en-IN")} icon={<Boxes className="h-5 w-5" />} />
         <StatCard label="Stock combinations" value={totals._count._all.toLocaleString("en-IN")} hint="colour + size + thickness + finish" />

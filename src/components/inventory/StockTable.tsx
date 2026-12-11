@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { History, ListTree } from "lucide-react";
+import { ClipboardList, History, ListTree } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { Badge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
@@ -74,6 +74,31 @@ export function StockTable({
           <span className="inline-flex rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">Short {n(-f)}</span>
         ) : (
           <span className="text-gray-700">{n(f)}</span>
+        );
+      },
+    },
+    {
+      // Lifetime demand: every request for this exact combination, whatever its Live Status.
+      accessorKey: "totalRequested",
+      header: "Total requested qty",
+      meta: { className: "num w-44" },
+      cell: ({ row }) => {
+        const r = row.original;
+        if (!r.totalRequested) return <span className="text-gray-300">0</span>;
+        return (
+          <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+            <span className="font-medium text-gray-900" title={`${n(r.requestCount)} request${r.requestCount === 1 ? "" : "s"}`}>
+              {n(r.totalRequested)} <span className="text-xs font-normal text-gray-500">pcs</span>
+            </span>
+            <Link
+              href={`/inventory/requested/${r.id}`}
+              className="btn-ghost btn-sm !px-1.5 text-brand"
+              title="Complete Details: every request for this combination"
+              aria-label={`Complete Details of requests for ${r.colourName} ${r.size} ${r.thickness} ${r.finish}`}
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+            </Link>
+          </span>
         );
       },
     },

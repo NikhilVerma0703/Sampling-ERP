@@ -62,7 +62,8 @@ export async function GET(req: NextRequest) {
       { header: "Balance (pcs)", width: 13, numFmt: QTY },
       { header: "Open demand", width: 13, numFmt: QTY },
       { header: "Free after demand", width: 16, numFmt: QTY },
+      { header: "Total requested qty", width: 17, numFmt: QTY },
     ],
-    rows: rows.map((r, i) => [r.group ? groupNumber(r.group, "size") : i + 1, r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free]),
+    rows: rows.map((r, i) => [r.group ? groupNumber(r.group, "size") : i + 1, r.seriesName, r.code, r.colourName, r.colourStatus === "ACTIVE" ? "Active" : "Discontinued", r.size, r.thickness, r.finish, r.quantity, r.openDemand, r.free, r.totalRequested]),
   });
 }

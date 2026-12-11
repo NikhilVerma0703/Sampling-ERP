@@ -198,6 +198,10 @@ export type StockRow = {
   openDemand: number;
   /** quantity − openDemand (can be negative = shortage against open requests). */
   free: number;
+  /** Lifetime demand: every piece ever requested for this exact combination, on requests of any status. */
+  totalRequested: number;
+  /** How many requests asked for this combination (each request has it on at most one line). */
+  requestCount: number;
   updatedAt: Date;
   /** Series / colour / size numbering and totals (catalogue order only). */
   group?: StockGroup;
@@ -213,6 +217,22 @@ export async function openDemandMap(db: Tx = prisma, excludeRequestId?: string):
     JOIN sample_requests r ON r.id = i.request_id
     WHERE (r.status IS NULL OR r.status IN ('PENDING', 'OTHER')) AND i.quantity > i.issued_qty
       AND (${excludeRequestId ?? null}::text IS NULL OR r.id <> ${excludeRequestId ?? null}::text)
+    GROUP BY 1`;
+  return new Map(rows.map((r) => [r.k, { qty: Number(r.qty), requests: Number(r.requests) }]));
+}
+
+/**
+ * Lifetime demand per combination key "colourId|sizeId|thicknessId|finishId": the
+ * quantity requested on every request line, whatever the request's Live Status
+ * (not set, Pending, Completed, Dispatched, Other). A request has a combination on
+ * at most one line (unique per request), so nothing is counted twice.
+ */
+export async function requestedTotalsMap(db: Tx = prisma): Promise<Map<string, { qty: number; requests: number }>> {
+  const rows = await db.$queryRaw<{ k: string; qty: bigint; requests: bigint }[]>`
+    SELECT i.colour_id || '|' || i.size_id || '|' || i.thickness_id || '|' || i.finish_id AS k,
+           SUM(i.quantity) AS qty,
+           COUNT(DISTINCT i.request_id) AS requests
+    FROM request_items i
     GROUP BY 1`;
   return new Map(rows.map((r) => [r.k, { qty: Number(r.qty), requests: Number(r.requests) }]));
 }
@@ -264,10 +284,11 @@ export async function listStock(params: StockListParams) {
   // "short" depends on open demand, so it is filtered after loading.
   const computed = params.stock === "short";
   const pageInDb = !grouped && !computed && !params.all;
-  const [found, total, demand] = await Promise.all([
+  const [found, total, demand, requested] = await Promise.all([
     prisma.stockItem.findMany({ where, include, orderBy: sortBy, ...(pageInDb ? { skip: (page - 1) * pageSize, take: pageSize } : {}) }),
     pageInDb ? prisma.stockItem.count({ where }) : Promise.resolve(0),
     openDemandMap(),
+    requestedTotalsMap(),
   ]);
   const key = (s: (typeof found)[number]): CatalogueKey => ({
     seriesOrder: s.colour.series.sortOrder,
@@ -285,7 +306,9 @@ export async function listStock(params: StockListParams) {
   const items = grouped ? found.sort((a, b) => catalogueCompare(key(a), key(b))) : found;
 
   let rows: StockRow[] = items.map((s) => {
-    const d = demand.get(`${s.colourId}|${s.sizeId}|${s.thicknessId}|${s.finishId}`)?.qty ?? 0;
+    const k = `${s.colourId}|${s.sizeId}|${s.thicknessId}|${s.finishId}`;
+    const d = demand.get(k)?.qty ?? 0;
+    const asked = requested.get(k);
     return {
       id: s.id,
       colourId: s.colourId,
@@ -299,6 +322,8 @@ export async function listStock(params: StockListParams) {
       quantity: s.quantity,
       openDemand: d,
       free: s.quantity - d,
+      totalRequested: asked?.qty ?? 0,
+      requestCount: asked?.requests ?? 0,
       updatedAt: s.updatedAt,
     };
   });
@@ -358,6 +383,44 @@ export async function listTransactions(params: TxnListParams) {
     prisma.stockTransaction.count({ where }),
   ]);
   return { rows, total, page, pageSize };
+}
+
+export type RequestHistoryLine = {
+  requestId: string;
+  requestNo: string;
+  requestDate: Date;
+  customerName: string;
+  salesperson: string;
+  quantity: number;
+};
+
+/**
+ * Every request ever made for one stock combination (Series + Colour + Size +
+ * Thickness + Finish), whatever its Live Status: newest request first. The
+ * Complete Details page of Total Requested Qty on Stock Balance.
+ */
+export async function getRequestHistory(stockItemId: string) {
+  const item = await getStockItem(stockItemId);
+  if (!item) return null;
+  const lines = await prisma.requestItem.findMany({
+    where: { colourId: item.colourId, sizeId: item.sizeId, thicknessId: item.thicknessId, finishId: item.finishId },
+    select: { quantity: true, request: { select: { id: true, requestNo: true, requestDate: true, customerName: true, salesperson: true } } },
+    orderBy: [{ request: { requestDate: "desc" } }, { request: { requestNo: "desc" } }],
+  });
+  const rows: RequestHistoryLine[] = lines.map((l) => ({
+    requestId: l.request.id,
+    requestNo: l.request.requestNo,
+    requestDate: l.request.requestDate,
+    customerName: l.request.customerName,
+    salesperson: l.request.salesperson,
+    quantity: l.quantity,
+  }));
+  return { item, rows, total: rows.reduce((sum, r) => sum + r.quantity, 0) };
+}
+
+/** "AURORA → ECHO WHITE → 5×10 → 20MM → POLISH": a combination in one line. */
+export function combinationTitle(item: NonNullable<Awaited<ReturnType<typeof getStockItem>>>): string {
+  return [item.colour.series.name, item.colour.name, item.size.value, item.thickness.value, item.finish.value].join(" → ").toUpperCase();
 }
 
 export async function getStockItem(id: string) {
