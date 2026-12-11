@@ -313,11 +313,12 @@ describe("Request Form (Excel): download → salesperson fills it → email → 
       for (let r = 2; hidden.getCell(r, col).value != null; r++) out.push(String(hidden.getCell(r, col).value));
       return out;
     };
-    // Lists: A sizes · B thicknesses · C finishes · G each colour's series · J the colour labels the Colour Name list offers.
-    const [sizes, thicknesses, finishes, colourSeries, colourLabels] = [column(1), column(2), column(3), column(7), column(10)];
-    expect(colourLabels).toEqual(["Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]);
+    // Lists: A sizes · B thicknesses · C finishes · L the Colour Name dropdown (A to Z) · M the Series each entry fills in.
+    const [sizes, thicknesses, finishes, colourNames, theirSeries] = [column(1), column(2), column(3), column(12), column(13)];
+    expect(colourNames).toEqual(["Alabaster", "Echo White"]);
+    expect(theirSeries).toEqual(["Nebula", "Aurora"]);
     const combos: FilledLine[] = [];
-    for (const f of finishes) for (const t of thicknesses) for (const sz of sizes) colourLabels.forEach((c, ci) => combos.push([colourSeries[ci], c, sz, t, f, 0]));
+    for (const f of finishes) for (const t of thicknesses) for (const sz of sizes) colourNames.forEach((c, ci) => combos.push([theirSeries[ci], c, sz, t, f, 0]));
     const lines = combos.slice(0, 25).map((l, i): FilledLine => [l[0], l[1], l[2], l[3], l[4], i + 1, i % 5 === 0 ? `line ${i + 1} note` : null]);
     const filled = await fillRequestForm(template, {
       requestDate: new Date(Date.UTC(2026, 11, 5)),
@@ -325,7 +326,7 @@ describe("Request Form (Excel): download → salesperson fills it → email → 
       salesperson: "Ravi Kumar",
       remarks: "Deliver to the site office",
       lines,
-    });
+    }, { seriesFromFormula: true }); // only the Colour Name is picked: Excel fills the Series in
 
     // 3. Email: the attachment arrives byte for byte, under the salesperson's file name.
     const received = xlsxFile(Buffer.from(filled), "Request - Acme Kitchens - 05-12-2026.xlsx");
@@ -344,7 +345,7 @@ describe("Request Form (Excel): download → salesperson fills it → email → 
     });
     expect(req).toMatchObject({ requestNo: done.requestNos[0], customerName: "Acme Kitchens", salesperson: "Ravi Kumar", remarks: "Deliver to the site office", source: "UPLOAD", status: null });
     expect(req.requestDate.toISOString().slice(0, 10)).toBe("2026-12-05");
-    const ids = { "Echo White | Aurora | 1001": echo.id, "Alabaster | Nebula | 3001": alab.id } as Record<string, string>;
+    const ids = { "Echo White": echo.id, Alabaster: alab.id } as Record<string, string>;
     expect(
       req.items.map((it) => [it.lineNo, it.colourId, it.size.value, it.thickness.value, it.finish.value, it.quantity, it.remarks, it.sourceRow]),
     ).toEqual(lines.map((l, i) => [i + 1, ids[l[1]!], l[2], l[3], l[4], i + 1, l[6] ?? null, FORM.firstLine + i]));

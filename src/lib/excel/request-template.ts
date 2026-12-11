@@ -25,6 +25,7 @@
 
 import ExcelJS from "exceljs";
 import { colourLabel, type ColourRef } from "@/lib/domain/colours";
+import { normKey } from "@/lib/domain/normalize";
 import { MAX_LINE_QTY } from "@/lib/domain/constants";
 import { formatDay, isoToDbDate, todayIso } from "@/lib/domain/dates";
 import {
@@ -138,7 +139,19 @@ const hf = (text: string) => text.replace(/&/g, "&&");
 const footerFont = `&"${FONT},Regular"&8&K5E6E79`;
 
 /** Where each option list lives on the hidden Lists sheet (row 1 is a title; values from row 2). */
-const LIST_COL = { size: "A", thickness: "B", finish: "C", series: "E", colourSeries: "G", colourName: "H", colourCode: "I", colourLabel: "J", colourKey: "K" } as const;
+const LIST_COL = {
+  size: "A",
+  thickness: "B",
+  finish: "C",
+  series: "E",
+  colourSeries: "G",
+  colourName: "H",
+  colourCode: "I",
+  colourLabel: "J",
+  colourKey: "K",
+  colourPick: "L",
+  pickSeries: "M",
+} as const;
 type ListName = keyof typeof LIST_COL;
 
 export async function buildRequestTemplate(opts: TemplateOptions): Promise<Buffer> {
@@ -210,6 +223,10 @@ export async function buildRequestTemplate(opts: TemplateOptions): Promise<Buffe
   put("colourCode", "Colour code", colours.map((c) => c.code ?? ""));
   put("colourLabel", "Colour (any series)", colours.map((c) => colourLabel(c)));
   put("colourKey", "Series|Name", colours.map((c) => `${c.seriesName}|${c.name}`));
+  // The Colour Name dropdown (picked first), with the series each entry fills in.
+  const picks = colourPickList(colours);
+  put("colourPick", "Colour Name (A to Z)", picks.map((p) => p.text));
+  put("pickSeries", "Its series", picks.map((p) => p.colour.seriesName));
   lists.getCell("Z1").value = TEMPLATE_MARKER;
   const ref = (name: ListName) => `Lists!$${LIST_COL[name]}$2:$${LIST_COL[name]}$${ends[name]}`;
 
@@ -369,7 +386,9 @@ function buildForm(
   Object.assign(ws.getCell(FORM.note, FIRST_COL), {
     value: {
       richText: [
-        run("One line per colour and specification. Select the Series first: the Colour Name list then shows only that series, and the Colour Code fills in automatically.\n", 9.5, BODY),
+        run("Note: Select/enter the Colour Name first. The corresponding Series Name will be populated automatically.", 9.5, INK, { bold: true }),
+        run(" The Colour Code fills in too.\n", 9.5, BODY),
+        run("One line per colour and specification. A colour name used in more than one series is listed once for each series: pick the one with the right series.\n", 9.5, BODY),
         run("Red", 9.5, MISSING_INK, { bold: true }),
         run(" box: a required value is still missing on that line.      ", 9.5, BODY),
         run("Amber", 9.5, NOT_LISTED_INK, { bold: true }),
@@ -378,12 +397,12 @@ function buildForm(
     },
     alignment: { vertical: "middle", wrapText: true, indent: 1 },
   });
-  ws.getRow(FORM.note).height = 31;
+  ws.getRow(FORM.note).height = 44;
 
   // How each column is filled, right above its heading.
   const guide: Record<LineColumnKey, string> = {
     sno: "AUTO",
-    series: "SELECT  ▼",
+    series: "AUTO",
     colour: "SELECT  ▼",
     code: "AUTO",
     size: "SELECT  ▼",
@@ -418,11 +437,18 @@ function buildForm(
   // Lines: white boxes to type in, grey cells the form fills in.
   const byLabel = new Map(o.colours.map((c) => [colourLabel(c).toLowerCase(), c]));
   const byKey = new Map(o.colours.map((c) => [`${c.seriesName}|${c.name}`.toLowerCase(), c]));
+  const pickText = new Map(colourPickList(o.colours).map((p) => [p.colour, p.text]));
   const textCols = new Set<LineColumnKey>(["series", "colour", "size", "thickness", "finish", "remarks"]);
+  // The Series of the Colour Name picked: from the dropdown entry, else a typed "Name | Series | Code" or code.
+  const seriesOf = (d: string) =>
+    `IF(${d}="","",IFERROR(INDEX(${o.ref("pickSeries")},MATCH(${d},${o.ref("colourPick")},0)),` +
+    `IFERROR(INDEX(${o.ref("colourSeries")},MATCH(${d},${o.ref("colourLabel")},0)),` +
+    `IFERROR(INDEX(${o.ref("colourSeries")},MATCH(${d},${o.ref("colourCode")},0)),""))))`;
   for (let r = first; r <= o.lastRow; r++) {
     const row = ws.getRow(r);
     row.height = 20;
     const data = req?.lines[r - first];
+    const found = data?.colour ? byLabel.get(data.colour.toLowerCase()) ?? byKey.get(`${data.series}|${data.colour}`.toLowerCase()) : undefined;
     LINE_COLUMNS.forEach((c, i) => {
       const cell = row.getCell(FIRST_COL + i);
       cell.border = box(GRID);
@@ -431,12 +457,24 @@ function buildForm(
         Object.assign(cell, { value: r - first + 1, font: font(9.5, MUTED), fill: solid(AUTO_FILL), alignment: { vertical: "middle", horizontal: "center" } });
         return;
       }
+      if (c.key === "series") {
+        // Filled in from the Colour Name. Left unlocked, with its dropdown, so a series can be picked
+        // for a colour that is not in the list (picking one replaces the formula on that line).
+        const typedNew = data?.colour && !found && data.series;
+        Object.assign(cell, {
+          value: typedNew ? data.series : { formula: seriesOf(`$${col("colour")}${r}`), result: found?.seriesName ?? "" },
+          protection: { locked: false },
+          font: font(10.5, INK),
+          fill: solid(AUTO_FILL),
+          alignment: { vertical: "middle", horizontal: "left", indent: 1 },
+        });
+        return;
+      }
       if (c.key === "code") {
         const s = `$${col("series")}${r}`, d = `$${col("colour")}${r}`;
-        const found = data?.colour ? byLabel.get(data.colour.toLowerCase()) ?? byKey.get(`${data.series}|${data.colour}`.toLowerCase()) : undefined;
         Object.assign(cell, {
           value: {
-            formula: `IF(${d}="","",IFERROR(INDEX(${o.ref("colourCode")},MATCH(${d},${o.ref("colourLabel")},0))&"",IFERROR(INDEX(${o.ref("colourCode")},MATCH(${s}&"|"&${d},${o.ref("colourKey")},0))&"","")))`,
+            formula: `IF(${d}="","",IFERROR(INDEX(${o.ref("colourCode")},MATCH(${d},${o.ref("colourLabel")},0))&"",IFERROR(INDEX(${o.ref("colourCode")},MATCH(${s}&"|"&${d},${o.ref("colourKey")},0))&"",IFERROR(INDEX(${o.ref("colourCode")},MATCH(${d},${o.ref("colourCode")},0))&"",""))))`,
             result: found?.code ?? "",
           },
           font: font(10, BODY, { bold: true }),
@@ -448,17 +486,23 @@ function buildForm(
       cell.protection = { locked: false };
       cell.fill = solid(INPUT_FILL);
       cell.font = font(10.5, INK);
-      cell.alignment = { vertical: "middle", horizontal: c.key === "quantity" ? "right" : "left", indent: 1 };
+      // A long Colour Name ("Name | Series | Code" for a name in two series) shrinks to fit its box.
+      cell.alignment = { vertical: "middle", horizontal: c.key === "quantity" ? "right" : "left", indent: 1, ...(c.key === "colour" ? { shrinkToFit: true } : {}) };
       cell.numFmt = textCols.has(c.key) ? "@" : "#,##0";
       if (data) {
-        const v = c.key === "quantity" ? data.quantity : c.key === "remarks" ? data.remarks ?? "" : data[c.key as "series" | "colour" | "size" | "thickness" | "finish"];
+        // A known colour is written as its dropdown entry, so its Series and Code fill in from it.
+        const v =
+          c.key === "quantity" ? data.quantity
+          : c.key === "remarks" ? data.remarks ?? ""
+          : c.key === "colour" && found ? pickText.get(found) ?? data.colour
+          : data[c.key as "colour" | "size" | "thickness" | "finish"];
         if (v !== null && v !== "") cell.value = v;
       }
     });
   }
 
   // ── Dropdowns and checks (one range per column; formulas are relative to the first line, as in Excel) ──
-  const list = (formula: string, title: string, error: string): ExcelJS.DataValidation => ({
+  const list = (formula: string, title: string, error: string, prompt?: [string, string]): ExcelJS.DataValidation => ({
     type: "list",
     allowBlank: true,
     formulae: [formula],
@@ -466,16 +510,26 @@ function buildForm(
     errorStyle: "warning",
     errorTitle: title,
     error,
+    ...(prompt ? { showInputMessage: true, promptTitle: prompt[0], prompt: prompt[1] } : {}),
   });
   const dv = rangeValidations(ws);
   const series = `$${col("series")}${first}`;
-  dv.add(colRange("series"), list(o.ref("series"), "Series not in the list", "This series is not in the colour list. Click Yes to keep it (for a new colour), or No to pick from the list."));
+  const colourAt = `$${col("colour")}${first}`;
+  dv.add(
+    colRange("series"),
+    list(o.ref("series"), "Series not in the list", "This series is not in the colour list. Click Yes to keep it (for a new colour), or No to pick from the list.", [
+      "Series",
+      "Fills in by itself from the Colour Name. Select a series yourself only for a new colour that is not in the list.",
+    ]),
+  );
+  // Every colour (A to Z) to pick first; only when a Series was picked by hand on an empty line, that series' colours.
   dv.add(
     colRange("colour"),
     list(
-      `IF(${series}="",${o.ref("colourLabel")},OFFSET(Lists!$${LIST_COL.colourName}$1,MATCH(${series},${o.ref("colourSeries")},0),0,COUNTIF(${o.ref("colourSeries")},${series}),1))`,
+      `IF(AND(${series}<>"",${colourAt}=""),OFFSET(Lists!$${LIST_COL.colourName}$1,MATCH(${series},${o.ref("colourSeries")},0),0,COUNTIF(${o.ref("colourSeries")},${series}),1),${o.ref("colourPick")})`,
       "Colour not in the list",
-      "This colour is not in the colour list, or not in the Series picked. Click Yes to keep it as a new colour (fill in its Series too), or No to pick again.",
+      "This colour is not in the list as typed. A name used in more than one series is listed once for each series: click No and pick the one with the right series. For a new colour, click Yes to keep it, then select its Series.",
+      ["Colour Name", "Select or type the Colour Name first: its Series and Colour Code fill in by themselves."],
     ),
   );
   const own = (what: string, eg: string) => `Not a standard ${what}. Click Yes to keep your own ${what} (e.g. ${eg}); the Sampling In-charge checks it. Click No to pick from the list.`;
@@ -502,7 +556,8 @@ function buildForm(
   });
 
   // Live checks: red = a started line (or a form with lines) still needs this box; amber = not in the list (allowed, checked on upload).
-  const inputs = `$${col("series")}${first}:$${col("colour")}${first},$${col("size")}${first}:$${col("remarks")}${first}`;
+  // A line is started by what is typed or picked: not by the Series, which holds a formula on every line.
+  const inputs = `$${col("colour")}${first},$${col("size")}${first}:$${col("remarks")}${first}`;
   const missing: ExcelJS.ConditionalFormattingRule["style"] = { fill: { type: "pattern", pattern: "solid", bgColor: { argb: MISSING_FILL } }, font: { color: { argb: MISSING_INK } } };
   const notListed: ExcelJS.ConditionalFormattingRule["style"] = { fill: { type: "pattern", pattern: "solid", bgColor: { argb: NOT_LISTED_FILL } }, font: { color: { argb: NOT_LISTED_INK } } };
   let priority = 1;
@@ -514,7 +569,7 @@ function buildForm(
     });
   }
   // A required request detail left empty once lines are entered.
-  const anyLine = `COUNTA($${col("series")}$${first}:$${col("colour")}$${o.lastRow},$${col("size")}$${first}:$${col("remarks")}$${o.lastRow})>0`;
+  const anyLine = `COUNTA($${col("colour")}$${first}:$${col("colour")}$${o.lastRow},$${col("size")}$${first}:$${col("remarks")}$${o.lastRow})>0`;
   for (const f of ["requestDate", "customerName", "salesperson"] as const) {
     const [from, to] = DETAIL_SPANS[f];
     const at = `$${letter(from)}$${FORM.detailInputs}`;
@@ -529,6 +584,19 @@ function buildForm(
     rules: [{ type: "expression" as const, priority: priority++, formulae: [`AND(${at(k)}<>"",COUNTIF(${o.ref(listName)},${at(k)})=0)`], style: notListed }],
   });
   ws.addConditionalFormatting(notIn("series", "series"));
+  // A Series picked by hand that isn't the Colour Name's own series.
+  ws.addConditionalFormatting({
+    ref: colRange("series"),
+    rules: [
+      {
+        type: "expression",
+        priority: priority++,
+        formulae: [`AND(${at("series")}<>"",IFERROR(INDEX(${o.ref("pickSeries")},MATCH(${at("colour")},${o.ref("colourPick")},0))<>${at("series")},FALSE))`],
+        style: notListed,
+      },
+    ],
+  });
+  // Listed = a dropdown entry, a "Name | Series | Code" label or a code, or a name of the Series picked by hand.
   ws.addConditionalFormatting({
     ref: colRange("colour"),
     rules: [
@@ -536,7 +604,7 @@ function buildForm(
         type: "expression",
         priority: priority++,
         formulae: [
-          `AND(${at("colour")}<>"",COUNTIFS(${o.ref("colourName")},${at("colour")},${o.ref("colourSeries")},IF(${at("series")}="","*",${at("series")}))+COUNTIF(${o.ref("colourLabel")},${at("colour")})+COUNTIF(${o.ref("colourCode")},${at("colour")})=0)`,
+          `AND(${at("colour")}<>"",COUNTIF(${o.ref("colourPick")},${at("colour")})+COUNTIF(${o.ref("colourLabel")},${at("colour")})+COUNTIF(${o.ref("colourCode")},${at("colour")})+IF(${at("series")}="",0,COUNTIFS(${o.ref("colourName")},${at("colour")},${o.ref("colourSeries")},${at("series")}))=0)`,
         ],
         style: notListed,
       },
@@ -658,7 +726,7 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
   section("1.  Quick start");
   const steps: [string, string][] = [
     ["Request details. ", "Enter the Date of Request, the Customer Name and your name under Requested By. Request Remarks are optional and apply to the whole request."],
-    ["Series, then Colour Name. ", "Select the Series first. The Colour Name list then shows only that series, and the Colour Code fills in automatically."],
+    ["Colour Name first. ", "Select or enter the Colour Name. The corresponding Series Name is populated automatically, and so is the Colour Code."],
     ["Specification and quantity. ", "Select or type the Size, Thickness and Finish Type, and enter the Quantity in pieces. Use one line per colour and specification: the same colour in two sizes takes two lines."],
     ["Save and send. ", "Save the file as an Excel Workbook (.xlsx), for example \"Request - Customer - Date.xlsx\", and email it to the Sampling In-charge. Use a fresh copy of the form for each request."],
   ];
@@ -696,8 +764,8 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
     [DETAIL_FIELDS.customerName.label, "Required", "The customer or project name.", "Acme Kitchens"],
     [DETAIL_FIELDS.salesperson.label, "Required", "Your full name, spelt the same way on every form.", "Ravi Kumar"],
     [DETAIL_FIELDS.requestRemarks.label, "Optional", "Notes for the whole request, up to 1,000 characters.", "Needed by Friday"],
-    ["Series", "Recommended", "The colour series, from the list. It narrows the Colour Name list to that series.", "Aurora"],
-    ["Colour Name", "Required", "Select from the list, or type the exact colour name or code.", "Brilliant White"],
+    ["Series", "Automatic", "Filled in from the Colour Name. Select it yourself only for a new colour that is not in the list.", "Aurora"],
+    ["Colour Name", "Required", "Select from the list (A to Z), or type the exact colour name or code. A name used in more than one series is listed once for each series.", "Brilliant White"],
     ["Colour Code", "Automatic", "Filled in from the colour selected. Empty for colours without a code, and for a new colour.", "1003"],
     ["Size (inches)", "Required", "Select from the list, or type another size.", "5×10"],
     ["Thickness", "Required", "Select from the list, or type another thickness.", "20mm"],
@@ -727,7 +795,7 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
   section("3.  Cell colours");
   const legend: [string, string, string, string][] = [
     [INPUT_FILL, BOX_EDGE, "Enter or select", "White boxes are the ones you fill in. Everything else on the form is locked."],
-    [AUTO_FILL, GRID, "Filled automatically", "S.No and Colour Code. The Colour Code appears once a colour is selected."],
+    [AUTO_FILL, GRID, "Filled automatically", "S.No, Series and Colour Code. The Series and Colour Code appear once a colour is selected."],
     [MISSING_FILL, "FFE5A39B", "Required value missing", "The line has data, but this box is still empty. Fill it in, or clear the whole line. The request details turn red too once lines are entered."],
     [NOT_LISTED_FILL, "FFE5BE7A", "Not in the list", "A colour, size, thickness or finish that is not in the list. That is allowed: the Sampling In-charge reviews it when the form is uploaded."],
   ];
@@ -744,13 +812,13 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
   gap(10);
 
   section("4.  A colour or specification that is not in the list");
-  para("Type it in. Excel warns that the value does not match the list: click Yes to keep it. The box turns amber, and the Sampling In-charge reviews the value when the form is uploaded. For a new colour, fill in its Series as well.");
+  para("Type it in. Excel warns that the value does not match the list: click Yes to keep it. The box turns amber, and the Sampling In-charge reviews the value when the form is uploaded. For a new colour, select its Series yourself: it cannot fill in for a colour that is not in the list.");
   para("If a colour should be in the list but is missing, ask the Sampling In-charge for the latest form. It always carries the current colour list.");
   gap(14);
 
   section("5.  Adding or removing lines");
-  para(`The form has ${o.lineRows} lines. Fill them from the top; empty lines are ignored. For more lines, right-click a cell inside the table, choose Insert, then Entire row: the new line keeps the dropdowns and checks.`);
-  para("To clear a line, select its boxes from Series to Remarks and press Delete.");
+  para(`The form has ${o.lineRows} lines. Fill them from the top; empty lines are ignored. For more lines, right-click a cell inside the table, choose Insert, then Entire row: the new line keeps the dropdowns and checks. On an inserted line the Series and Colour Code do not fill in: select the Series yourself, or leave it, as the colour is still recognised on upload.`);
+  para("To clear a line, select its Colour Name, hold Ctrl and select its boxes from Size to Remarks, then press Delete. The Series and Colour Code clear by themselves.");
   gap(14);
 
   section("6.  Before you send");
@@ -812,7 +880,7 @@ function buildColourList(ws: ExcelJS.Worksheet, o: { colours: ColourRef[]; today
 
   ws.mergeCells(COLOUR_LIST.note, L, COLOUR_LIST.note, R);
   Object.assign(ws.getCell(COLOUR_LIST.note, L), {
-    value: "For reference. On the Request Form, select the Series first, then the Colour Name. A dash (—) means the colour has no code.",
+    value: "For reference. On the Request Form, select the Colour Name: its Series and Colour Code fill in by themselves. A dash (—) means the colour has no code.",
     font: font(9.5, BODY),
     alignment: { vertical: "middle", indent: 1, wrapText: true },
   });
@@ -868,6 +936,19 @@ function buildColourList(ws: ExcelJS.Worksheet, o: { colours: ColourRef[]; today
 }
 
 // ── helpers ──
+
+/**
+ * The Colour Name dropdown: every colour, A to Z by name, so the colour can be picked
+ * first and its Series filled in from it. A name used in more than one series is
+ * listed once per series as "Name | Series | Code", so each entry is one colour.
+ */
+export function colourPickList(colours: ColourRef[]): { text: string; colour: ColourRef }[] {
+  const perName = new Map<string, number>();
+  for (const c of colours) perName.set(normKey(c.name), (perName.get(normKey(c.name)) ?? 0) + 1);
+  return colours
+    .map((c) => ({ colour: c, text: (perName.get(normKey(c.name)) ?? 0) > 1 ? colourLabel(c) : c.name }))
+    .sort((a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: "base", numeric: true }));
+}
 
 /** Colours with each series in one block (series in first-seen order), then by code and name. */
 function groupBySeries(colours: ColourRef[]): ColourRef[] {

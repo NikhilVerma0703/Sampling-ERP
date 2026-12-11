@@ -22,7 +22,7 @@ export const LABELS_ABOVE_MARKERS = [TEMPLATE_MARKER];
 /** Earlier forms (value to the right of the label), still read the old way. */
 export const LEGACY_MARKERS = ["SAMPLING_REQUEST_FORM_V2"];
 /** The version printed on the form. 3.x forms share the V3 marker: same fields, labels above their boxes. */
-export const FORM_VERSION = "3.2";
+export const FORM_VERSION = "3.3";
 
 export type DetailField = "requestDate" | "customerName" | "salesperson" | "requestRemarks";
 
@@ -42,14 +42,15 @@ export const DETAIL_FIELDS: Record<DetailField, { label: string; required: boole
 export type LineColumnKey = "sno" | "series" | "colour" | "code" | "size" | "thickness" | "finish" | "quantity" | "remarks";
 
 /**
- * The lines table, left to right. `auto` columns are filled by the form itself
- * (locked): S.No, and the Colour Code looked up from the colour picked.
+ * The lines table, left to right. `auto` columns are filled by the form itself:
+ * S.No; the Series and the Colour Code, looked up from the Colour Name picked
+ * (the Series can still be picked by hand, for a colour that is not in the list).
  * `required` columns carry a " *" after the heading on the form (the parser
  * ignores it: headings are compared without punctuation).
  */
 export const LINE_COLUMNS: readonly { key: LineColumnKey; header: string; width: number; auto?: boolean; required?: boolean }[] = [
   { key: "sno", header: "S.No", width: 7, auto: true },
-  { key: "series", header: "Series", width: 15 },
+  { key: "series", header: "Series", width: 15, auto: true },
   { key: "colour", header: "Colour Name", width: 34, required: true },
   { key: "code", header: "Colour Code", width: 12, auto: true },
   { key: "size", header: "Size (inches)", width: 13, required: true },

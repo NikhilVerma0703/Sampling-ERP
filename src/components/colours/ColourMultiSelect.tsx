@@ -30,6 +30,12 @@ export function ColourMultiSelect({
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const byId = useMemo(() => new Map(colours.map((c) => [c.id, c])), [colours]);
   const seriesNames = useMemo(() => Array.from(new Set(colours.map((c) => c.seriesName))), [colours]);
+  // Names used in more than one series: their chips name the series too.
+  const sharedNames = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const c of colours) count.set(c.name.toLowerCase(), (count.get(c.name.toLowerCase()) ?? 0) + 1);
+    return new Set(Array.from(count).filter(([, n]) => n > 1).map(([k]) => k));
+  }, [colours]);
 
   const visible = useMemo(
     () => filterColours(series ? colours.filter((c) => c.seriesName === series) : colours, query),
@@ -80,9 +86,10 @@ export function ColourMultiSelect({
           const c = byId.get(id);
           if (!c) return null;
           return (
-            <span key={id} className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-xs text-brand-800 ring-1 ring-brand-200">
+            <span key={id} title={`${c.name} · ${c.seriesName}${c.code ? ` · ${c.code}` : ""}`} className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-xs text-brand-800 ring-1 ring-brand-200">
               {c.code && <span className="font-mono text-[10px] text-brand-500">{c.code}</span>}
               {c.name}
+              {sharedNames.has(c.name.toLowerCase()) && <span className="text-[10px] text-brand-500">· {c.seriesName}</span>}
               <button
                 type="button"
                 className="ml-0.5 rounded text-brand-400 hover:text-red-600"

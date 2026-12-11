@@ -64,7 +64,7 @@ describe("Request Form (Excel)", () => {
     expect(["B8", "D8", "F8", "H8"].map((a) => ws.getCell(a).isMerged)).toEqual([true, true, true, true]);
     expect(cellText(ws.getCell("B11").value)).toBe("B. COLOUR NAMES & SPECIFICATIONS");
     // Above each heading, how the column is filled.
-    expect((ws.getRow(FORM.guide).values as unknown[]).slice(2)).toEqual(["AUTO", "SELECT  ▼", "SELECT  ▼", "AUTO", "SELECT  ▼", "SELECT  ▼", "SELECT  ▼", "NUMBER", "OPTIONAL"]);
+    expect((ws.getRow(FORM.guide).values as unknown[]).slice(2)).toEqual(["AUTO", "AUTO", "SELECT  ▼", "AUTO", "SELECT  ▼", "SELECT  ▼", "SELECT  ▼", "NUMBER", "OPTIONAL"]);
     // Required columns carry " *" (and two headings break onto a second line); the parser reads them as the plain headings.
     const headings = LINE_COLUMNS.map((_, i) => cellText(ws.getCell(FORM.header, 2 + i).value));
     expect(headings).toEqual(["S.No", "Series", "Colour Name *", "Colour Code", "Size (inches) *", "Thickness *", "Finish Type *", "Quantity (pcs) *", "Remarks"]);
@@ -74,17 +74,22 @@ describe("Request Form (Excel)", () => {
     expect(ws.getCell("B65").value).toBeNull();
 
     expect(ws.getCell("B8").dataValidation).toMatchObject({ type: "date" });
-    expect(ws.getCell("C15").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", formulae: ["Lists!$E$2:$E$3"] });
-    // Colour Name lists the names of the row's Series (every colour, with its series and code, while the Series is empty).
-    expect(ws.getCell("D64").dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
+    // The Series fills itself in from the Colour Name; its dropdown stays, for a new colour.
+    expect(ws.getCell("C15").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", formulae: ["Lists!$E$2:$E$3"], showInputMessage: true });
+    expect((ws.getCell("C15").value as { formula: string }).formula).toBe(
+      'IF($D15="","",IFERROR(INDEX(Lists!$M$2:$M$4,MATCH($D15,Lists!$L$2:$L$4,0)),IFERROR(INDEX(Lists!$G$2:$G$4,MATCH($D15,Lists!$J$2:$J$4,0)),IFERROR(INDEX(Lists!$G$2:$G$4,MATCH($D15,Lists!$I$2:$I$4,0)),""))))',
+    );
+    expect((ws.getCell("C64").value as { formula: string }).formula).toContain("MATCH($D64,Lists!$L$2:$L$4,0)");
+    // Colour Name lists every colour A to Z, to be picked first; only when a Series was picked by hand on an empty line, that series' names.
+    expect(ws.getCell("D64").dataValidation).toMatchObject({ type: "list", errorStyle: "warning", showInputMessage: true });
     expect(ws.getCell("D64").dataValidation.formulae[0]).toBe(
-      'IF($C15="",Lists!$J$2:$J$4,OFFSET(Lists!$H$1,MATCH($C15,Lists!$G$2:$G$4,0),0,COUNTIF(Lists!$G$2:$G$4,$C15),1))',
+      'IF(AND($C15<>"",$D15=""),OFFSET(Lists!$H$1,MATCH($C15,Lists!$G$2:$G$4,0),0,COUNTIF(Lists!$G$2:$G$4,$C15),1),Lists!$L$2:$L$4)',
     );
     for (const a of ["F15", "G15", "H15"]) expect(ws.getCell(a).dataValidation).toMatchObject({ type: "list", errorStyle: "warning" });
     expect(ws.getCell("I15").dataValidation).toMatchObject({ type: "whole" });
-    // The Colour Code looks itself up from the colour picked (by its full label, or by Series + name).
+    // The Colour Code looks itself up from the colour picked (by its full label, by Series + name, or a code typed).
     expect((ws.getCell("E15").value as { formula: string }).formula).toBe(
-      'IF($D15="","",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($D15,Lists!$J$2:$J$4,0))&"",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($C15&"|"&$D15,Lists!$K$2:$K$4,0))&"","")))',
+      'IF($D15="","",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($D15,Lists!$J$2:$J$4,0))&"",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($C15&"|"&$D15,Lists!$K$2:$K$4,0))&"",IFERROR(INDEX(Lists!$I$2:$I$4,MATCH($D15,Lists!$I$2:$I$4,0))&"",""))))',
     );
 
     // Protected (no password): only the white boxes can be typed in; rows can be inserted for more lines.
@@ -104,6 +109,9 @@ describe("Request Form (Excel)", () => {
     expect(col("H")).toEqual(["Echo White", "Super White", "Alabaster"]); // same order as the app's colour lists: without a code last
     expect(col("I")).toEqual(["1001", null, "3001"]); // a colour without a code has an empty code
     expect(col("J")).toEqual(["Echo White | Aurora | 1001", "Super White | Aurora", "Alabaster | Nebula | 3001"]);
+    // The Colour Name dropdown, A to Z, and the series each entry fills in.
+    expect(col("L")).toEqual(["Alabaster", "Echo White", "Super White"]);
+    expect(col("M")).toEqual(["Nebula", "Aurora", "Aurora"]);
     expect(hidden.getCell("Z1").value).toBe(TEMPLATE_MARKER);
 
     const list = wb.getWorksheet("Colour List")!;
@@ -177,9 +185,56 @@ describe("Request Form (Excel)", () => {
     const parsed = await parseRequestWorkbook(buf);
     if (!parsed.ok) throw new Error(parsed.error);
     expect(parsed.rows).toHaveLength(2);
-    expect(parsed.rows[0]).toMatchObject({ rowNumber: FORM.firstLine, requestDate: "2026-12-05", customerName: "Stone Co", salesperson: "Meera", requestRemarks: "Two colours", seriesText: "Aurora", colourText: "Echo White | Aurora | 1001", codeText: "1001", quantity: "4", remarks: "urgent" });
-    expect(parsed.rows[1]).toMatchObject({ rowNumber: FORM.firstLine + 1, colourText: "Alabaster | Nebula | 3001", codeText: "3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: "2", remarks: "" });
+    // Each colour is written as the dropdown lists it; its Series and Code come from the form's formulas.
+    expect(parsed.rows[0]).toMatchObject({ rowNumber: FORM.firstLine, requestDate: "2026-12-05", customerName: "Stone Co", salesperson: "Meera", requestRemarks: "Two colours", seriesText: "Aurora", colourText: "Echo White", codeText: "1001", quantity: "4", remarks: "urgent" });
+    expect(parsed.rows[1]).toMatchObject({ rowNumber: FORM.firstLine + 1, seriesText: "Nebula", colourText: "Alabaster", codeText: "3001", size: "8×12", thickness: "8mm", finish: "Leather", quantity: "2", remarks: "" });
+    expect((ws.getCell("C15").value as { formula?: string }).formula).toBeDefined(); // still the formula, not a typed value
     expect(validate(parsed.rows).summary).toMatchObject({ validRows: 2, requestCount: 1 });
+  });
+
+  it("fills the Series in from the Colour Name: a name used in two series is listed once for each, and every way of filling reads back", async () => {
+    const twin: ColourRef[] = [...colours, { id: "c4", name: "Echo White", code: "3002", seriesName: "Nebula" }];
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildRequestTemplate({ colours: twin, ...lists })) as unknown as ArrayBuffer);
+    const hidden = wb.getWorksheet("Lists")!;
+    // The dropdown entries (A to Z) and the series each one fills in.
+    expect([2, 3, 4, 5].map((r) => [hidden.getCell(`L${r}`).value, hidden.getCell(`M${r}`).value])).toEqual([
+      ["Alabaster", "Nebula"],
+      ["Echo White | Aurora | 1001", "Aurora"],
+      ["Echo White | Nebula | 3002", "Nebula"],
+      ["Super White", "Aurora"],
+    ]);
+
+    // Filled as Excel saves it: the Colour Name picked, and the Series / Code its formulas worked out
+    // (null = a file whose formulas were never calculated). A Series picked by hand replaces the formula.
+    const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+    const lines: [colour: string, series: string | null, code: string | null, seriesByHand?: boolean][] = [
+      ["Echo White | Nebula | 3002", "Nebula", "3002"],
+      ["Echo White | Aurora | 1001", "Aurora", "1001"],
+      ["Super White", "Aurora", ""],
+      ["Alabaster", null, null],
+      ["Echo White | Nebula | 3002", null, null],
+      ["Echo White", "Nebula", "3002", true], // the name typed, its series picked by hand
+      ["Echo White", "", ""], // the name typed, no series: in two series, so it cannot be told
+    ];
+    lines.forEach(([colour, series, code, byHand], i) => {
+      const r = FORM.firstLine + i;
+      const formulaOf = (a: string) => (ws.getCell(a).value as { formula: string }).formula;
+      ws.getCell(`D${r}`).value = colour;
+      ws.getCell(`C${r}`).value = byHand ? series : series === null ? { formula: formulaOf(`C${r}`) } : { formula: formulaOf(`C${r}`), result: series };
+      if (code !== null) ws.getCell(`E${r}`).value = { formula: formulaOf(`E${r}`), result: code };
+      ["5×10", "20mm", "Polish", 1].forEach((v, k) => (ws.getCell(r, 6 + k).value = v));
+    });
+    ws.getCell("B8").value = DEC5;
+    ws.getCell("D8").value = "Acme";
+    ws.getCell("F8").value = "Ravi";
+
+    const parsed = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows.map((r) => r.seriesText ?? null)).toEqual(["Nebula", "Aurora", "Aurora", null, null, "Nebula", null]);
+    const result = validateRequestRows(parsed.rows, new Set(), { matcher: new ColourMatcher(twin), specs });
+    expect(result.rows.map((r) => r.colour?.id ?? null)).toEqual(["c4", "c1", "c3", "c2", "c4", "c4", null]);
+    expect(result.rows[6].errors).toEqual([expect.objectContaining({ field: "colour", message: expect.stringContaining("more than one series (Aurora, Nebula)") })]);
   });
 
   it("reads the value under each label: a customer called 'Client' is not mistaken for a label", async () => {

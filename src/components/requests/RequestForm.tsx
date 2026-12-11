@@ -217,6 +217,9 @@ export function RequestForm({ colours: initialColours, series, specs, stock, sal
           invalid={!!err.colours?.message || !!err.colours?.root?.message}
         />
         <p className="field-error">{err.colours?.message ?? err.colours?.root?.message}</p>
+        <p className="mt-2 rounded-md bg-brand-50 px-3 py-2 text-xs text-brand-800 ring-1 ring-inset ring-brand-100">
+          <span className="font-semibold">Note: Select/enter the Colour Name first. The corresponding Series Name will be populated automatically.</span> A colour name used in more than one series is shown under each series, with its code: pick the one you need.
+        </p>
         <p className="mt-2 text-xs text-gray-500">
           Search by name, code or series. Each selected colour gets its own specification card below — sizes, thicknesses, finishes and quantities are entered separately for every colour.
         </p>
@@ -317,11 +320,16 @@ function ColourCard({
     <div className="px-4 py-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-700">{index + 1}</span>
-        <span className="font-medium text-gray-900">{colour?.name ?? "Unknown colour"}</span>
-        <span className="text-xs text-gray-500">
-          {colour?.seriesName}
-          {colour?.code ? ` · ${colour.code}` : " · no code"}
+        {/* Series before the Colour Name, as on the Request Form (Excel): filled in from the colour picked. */}
+        <span
+          className="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700"
+          title="Series: filled in automatically from the Colour Name"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Series</span>
+          {colour?.seriesName ?? "—"}
         </span>
+        <span className="font-medium text-gray-900">{colour?.name ?? "Unknown colour"}</span>
+        <span className="text-xs text-gray-500">{colour?.code ? `Code ${colour.code}` : "no code"}</span>
         {colour?.status === "DISCONTINUED" && <span className="rounded bg-amber-50 px-1.5 text-[10px] font-semibold uppercase text-amber-700">Discontinued</span>}
         <span className="ml-auto flex gap-1">
           <button type="button" className="btn-ghost btn-sm" onClick={() => append(emptySpec())}>

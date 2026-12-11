@@ -16,7 +16,11 @@ export type FilledForm = {
   lines: (FilledLine | null)[];
 };
 
-export async function fillRequestForm(template: Buffer | ArrayBuffer, f: FilledForm): Promise<Buffer> {
+/**
+ * @param opts.seriesFromFormula  write each line's Series as the result of the form's own Series
+ *   formula (as Excel saves it once a Colour Name is picked), instead of typing over the formula.
+ */
+export async function fillRequestForm(template: Buffer | ArrayBuffer, f: FilledForm, opts: { seriesFromFormula?: boolean } = {}): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(template as ArrayBuffer);
   const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
@@ -29,7 +33,14 @@ export async function fillRequestForm(template: Buffer | ArrayBuffer, f: FilledF
   set(FORM.detailInputs, DETAIL_SPANS.salesperson[0], f.salesperson);
   set(FORM.remarksInput, DETAIL_SPANS.requestRemarks[0], f.remarks);
   const cols = [colOf("series"), colOf("colour"), colOf("size"), colOf("thickness"), colOf("finish"), colOf("quantity"), colOf("remarks")];
-  f.lines.forEach((line, i) => line?.forEach((v, c) => set(FORM.firstLine + i, cols[c], v)));
+  f.lines.forEach((line, i) =>
+    line?.forEach((v, c) => {
+      const cell = ws.getCell(FORM.firstLine + i, cols[c]);
+      const formula = (cell.value as { formula?: string } | null)?.formula;
+      if (c === 0 && opts.seriesFromFormula && formula) cell.value = { formula, result: v ?? "" };
+      else set(FORM.firstLine + i, cols[c], v);
+    }),
+  );
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
