@@ -47,7 +47,7 @@ describe("reading filters from the URL", () => {
     expect(read(Object.fromEntries(misQuery(f)))).toEqual(f);
     expect(describeFilters(f, { series: "Aurora", colour: "Brilliant White | Aurora | 1003" })).toEqual([
       "Period: Last Month (01 Nov 2026 – 30 Nov 2026)",
-      "Salesperson: Ravi Kumar",
+      "Requested By: Ravi Kumar",
       "Customer: Acme",
       "Series: Aurora",
       "Colour: Brilliant White | Aurora | 1003",

@@ -58,7 +58,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
 
   return (
     <>
-      <PageHeader title={`${r.requestNo} — ${r.customerName}`} breadcrumb={[{ href: "/requests", label: "Request Management" }]} description={`Salesperson ${r.salesperson}`} />
+      <PageHeader title={`${r.requestNo} — ${r.customerName}`} breadcrumb={[{ href: "/requests", label: "Request Management" }]} description={`Requested By ${r.salesperson}`} />
       <StockAutoRefresh version={version} />
       <RequestDetailView request={request} colours={colours} specs={specs} />
     </>

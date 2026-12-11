@@ -136,7 +136,7 @@ export function StockOptionsPanel({
     <div className={cn("rounded-lg border border-gray-200 bg-gray-50/70 p-3 text-sm", className)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Salesperson requirement</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Requirement</div>
           <div className="font-medium text-gray-900">
             {label} — {n(req.requested)} pcs of {req.size} · {req.thickness} · {req.finish}
           </div>

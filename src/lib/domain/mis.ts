@@ -139,7 +139,7 @@ export function describePeriod(f: Pick<MisFilters, "period" | "from" | "to">): s
 /** One readable line per applied filter, for screens, Excel and PDF. */
 export function describeFilters(f: MisFilters, names: { series?: string | null; colour?: string | null }): string[] {
   const out = [`Period: ${describePeriod(f)}`];
-  if (f.salesperson) out.push(`Salesperson: ${f.salesperson}`);
+  if (f.salesperson) out.push(`Requested By: ${f.salesperson}`);
   if (f.customer) out.push(`Customer: ${f.customer}`);
   if (f.seriesId) out.push(`Series: ${names.series ?? "(unknown series)"}`);
   if (f.colourId) out.push(`Colour: ${names.colour ?? "(unknown colour)"}`);

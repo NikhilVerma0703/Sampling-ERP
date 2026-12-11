@@ -194,7 +194,7 @@ export function RequestForm({ colours: initialColours, series, specs, stock, sal
           <Field label="Customer Name" required error={err.customerName?.message}>
             <input className="input" aria-invalid={!!err.customerName} placeholder="Customer / project" {...form.register("customerName")} />
           </Field>
-          <Field label="Salesperson" required error={err.salesperson?.message}>
+          <Field label="Requested By" required error={err.salesperson?.message}>
             <input className="input" aria-invalid={!!err.salesperson} placeholder="Name" list="salesperson-names" autoComplete="off" {...form.register("salesperson")} />
             <datalist id="salesperson-names">
               {salespersons.map((s) => (

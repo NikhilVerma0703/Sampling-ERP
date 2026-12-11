@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     filters: filtersLine(
       [
         p.customer && `Customer: "${p.customer}"`,
-        p.salesperson && `Salesperson: "${p.salesperson}"`,
+        p.salesperson && `Requested By: "${p.salesperson}"`,
         (p.from || p.to) && `Request date: ${p.from ? formatDay(p.from) : "any"} to ${p.to ? formatDay(p.to) : "any"}`,
         p.status && `Live Status: ${p.status === STATUS_NOT_SET ? "Not set" : (REQUEST_STATUS_LABEL[p.status as RequestStatusName] ?? p.status)}`,
         p.transport && `Mode of Transport: ${TRANSPORT_MODE_LABEL[p.transport as TransportModeName] ?? p.transport}`,
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
       { header: "Request ID", width: 16 },
       { header: "Request Date", width: 13, numFmt: DAY },
       { header: "Customer Name", width: 24 },
-      { header: "Salesperson", width: 18 },
+      { header: "Requested By", width: 18 },
       { header: "Line", width: 6, kind: "int" },
       { header: "Colour Name", width: 26 },
       { header: "Series", width: 12 },

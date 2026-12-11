@@ -105,7 +105,7 @@ export function MisFilterBar({ lookups, range, description }: { lookups: Lookups
             </Labelled>
           </>
         )}
-        <NameFilter label="Salesperson" listId="mis-salespersons" options={lookups.salespersons} value={draft.salesperson} onChange={(v) => set({ salesperson: v })} changed={changed("salesperson")} invalid={invalid.includes("salesperson")} />
+        <NameFilter label="Requested By" placeholder="Anyone" noun="name" listId="mis-salespersons" options={lookups.salespersons} value={draft.salesperson} onChange={(v) => set({ salesperson: v })} changed={changed("salesperson")} invalid={invalid.includes("salesperson")} />
         <NameFilter label="Customer" listId="mis-customers" options={lookups.customers} value={draft.customer} onChange={(v) => set({ customer: v })} changed={changed("customer")} invalid={invalid.includes("customer")} wide />
         <Labelled label="Series">
           <select className={cn("input w-auto min-w-[8rem]", changed("series") && UNAPPLIED)} value={draft.series} onChange={(e) => set({ series: e.target.value })}>
@@ -151,8 +151,14 @@ function NameFilter({
   changed,
   invalid,
   wide,
+  placeholder,
+  noun,
 }: {
   label: string;
+  /** Defaults to "All <label>s". */
+  placeholder?: string;
+  /** What one entry is called in the not-found message; defaults to the label. */
+  noun?: string;
   listId: string;
   options: string[];
   value: string;
@@ -168,10 +174,10 @@ function NameFilter({
           className={cn("input pr-7", wide ? "w-64" : "w-48", changed && UNAPPLIED, invalid && "border-red-400 ring-1 ring-red-200")}
           list={listId}
           value={value}
-          placeholder={`All ${label.toLowerCase().replace(" name", "")}s`}
+          placeholder={placeholder ?? `All ${label.toLowerCase().replace(" name", "")}s`}
           autoComplete="off"
           aria-invalid={invalid}
-          title={invalid ? `No ${label.toLowerCase()} called “${value}”. Pick one from the list.` : undefined}
+          title={invalid ? `No ${noun ?? label.toLowerCase()} “${value}” in ${label}. Pick one from the list.` : undefined}
           onChange={(e) => onChange(e.target.value)}
         />
         {value && (

@@ -138,9 +138,9 @@ export function RequestDetailView({ request: r, colours, specs }: DetailProps) {
                 {r.customerName}
               </Link>
             </dd>
-            <dt className="text-gray-500">Salesperson</dt>
+            <dt className="text-gray-500">Requested By</dt>
             <dd>
-              <Link href={`/history?salesperson=${encodeURIComponent(r.salesperson)}`} className="hover:text-brand hover:underline" title="All requests of this salesperson">
+              <Link href={`/history?salesperson=${encodeURIComponent(r.salesperson)}`} className="hover:text-brand hover:underline" title="All requests by this person">
                 {r.salesperson}
               </Link>
             </dd>
@@ -400,7 +400,7 @@ const FIELD_LABEL: Record<string, string> = {
   remarks: "Remarks",
   requestDate: "Request date",
   customerName: "Customer",
-  salesperson: "Salesperson",
+  salesperson: "Requested By",
   requestNo: "Request ID",
   source: "Source",
   lines: "Lines",

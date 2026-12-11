@@ -110,7 +110,7 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
       SHARE,
       { key: "colours", label: "Colours", kind: "int", width: 8, hint: "Different colours requested" },
       { key: "topColour", label: "Most requested colour", kind: "text", width: 24 },
-      { key: "salespersons", label: "Salesperson(s)", kind: "text", width: 22 },
+      { key: "salespersons", label: "Requested By", kind: "text", width: 22 },
       { key: "firstDate", label: "First request", kind: "date", width: 12 },
       { key: "lastDate", label: "Last request", kind: "date", width: 12 },
     ],
@@ -119,12 +119,12 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
   },
   salespersons: {
     key: "salespersons",
-    title: "Salesperson-wise Analysis",
-    nav: "Salesperson-wise",
-    description: "Each salesperson's request activity, the samples requested and issued, and the customers served.",
+    title: "Requested By-wise Analysis",
+    nav: "Requested By-wise",
+    description: "Request activity of each Requested By name: the samples requested and issued, and the customers served.",
     columns: [
       { key: "rank", label: "Rank", kind: "int", width: 6, hint: "By pieces requested" },
-      { key: "salesperson", label: "Salesperson", kind: "text", width: 20, hrefKey: "historyHref" },
+      { key: "salesperson", label: "Requested By", kind: "text", width: 20, hrefKey: "historyHref" },
       { key: "requests", label: "Requests", kind: "int", total: "sum", width: 9 },
       { key: "openRequests", label: "Open", kind: "int", total: "sum", width: 7, hint: "Requests with Live Status not set, Pending or Other" },
       { key: "completedRequests", label: "Completed", kind: "int", total: "sum", width: 9 },
@@ -141,7 +141,7 @@ export const MIS_REPORTS: Record<ReportKey, ReportMeta> = {
       { key: "lastDate", label: "Last request", kind: "date", width: 12 },
     ],
     defaultSort: { key: "requested", dir: "desc" },
-    notes: [...COMMON_NOTES, "Salesperson names are grouped regardless of capitalisation."],
+    notes: [...COMMON_NOTES, "Requested By names are grouped regardless of capitalisation."],
   },
 };
 

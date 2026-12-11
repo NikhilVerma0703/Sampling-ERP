@@ -84,7 +84,7 @@ export async function exportTable(url: URL, t: ExportTable): Promise<NextRespons
   });
 }
 
-/** "Live Status: Pending · Salesperson: Ravi Kumar", or the given text when no filter is applied. */
+/** "Live Status: Pending · Requested By: Ravi Kumar", or the given text when no filter is applied. */
 export function filtersLine(parts: (string | false | null | undefined)[], none: string): string[] {
   const set = parts.filter(Boolean) as string[];
   return [set.length ? `Filters: ${set.join(" · ")}` : none];

@@ -200,8 +200,8 @@ export function RequestsTable({
     },
     {
       accessorKey: "salesperson",
-      header: () => <SortHeader label="Salesperson" sortKey="salesperson" />,
-      meta: { label: "Salesperson" },
+      header: () => <SortHeader label="Requested By" sortKey="salesperson" />,
+      meta: { label: "Requested By" },
       cell: ({ row }) => <span className="whitespace-nowrap">{row.original.salesperson}</span>,
     },
     {
@@ -418,7 +418,7 @@ export function RequestsTable({
         )}
         toolbar={
           <FilterForm keys={["q", "status", "availability", "transport", "salesperson", "source", "from", "to"]} clearAlso={["sort", "dir"]}>
-            <SearchBox placeholder="Request ID, customer, salesperson, colour, tracking…" className="sm:w-80" />
+            <SearchBox placeholder="Request ID, customer, requested by, colour, tracking…" className="sm:w-80" />
             <FilterSelect paramKey="status" placeholder="All statuses" options={[{ value: STATUS_NOT_SET, label: "Not set" }, ...REQUEST_STATUSES.map((s) => ({ value: s, label: REQUEST_STATUS_LABEL[s] }))]} />
             <FilterSelect
               paramKey="availability"
@@ -432,7 +432,7 @@ export function RequestsTable({
               ]}
             />
             <FilterSelect paramKey="transport" placeholder="Any transport" options={TRANSPORT_MODES.map((m) => ({ value: m, label: TRANSPORT_MODE_LABEL[m] }))} />
-            <FilterSelect paramKey="salesperson" placeholder="All salespersons" options={salespersons.map((s) => ({ value: s, label: s }))} />
+            <FilterSelect paramKey="salesperson" placeholder="Requested By: all" options={salespersons.map((s) => ({ value: s, label: s }))} />
             <FilterSelect paramKey="source" placeholder="Any source" options={[{ value: "UPLOAD", label: "Excel upload" }, { value: "FORM", label: "Manual entry" }]} />
             <DateFilter paramKey="from" label="From" />
             <DateFilter paramKey="to" label="To" />

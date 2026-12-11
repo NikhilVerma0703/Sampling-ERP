@@ -93,7 +93,7 @@ function check(f: Form): Record<string, string> {
   const e: Record<string, string> = {};
   if (!f.requestDate) e.requestDate = "Date is required";
   if (!f.customerName.trim()) e.customerName = "Customer Name is required";
-  if (!f.salesperson.trim()) e.salesperson = "Salesperson is required";
+  if (!f.salesperson.trim()) e.salesperson = "Requested By is required";
   if (f.status === "OTHER" && !f.statusOther.trim()) e.statusOther = "Describe the status";
   if (f.transport.transportMode === "OTHER" && !f.transport.transportOther?.trim()) e.transportOther = "Describe the transport method";
   const active = f.lines.filter((l) => !l.removed);
@@ -228,7 +228,7 @@ export function EditRequestDialog({
               <Field label="Customer Name" required error={errors.customerName}>
                 <input className="input" value={f.customerName} aria-invalid={!!errors.customerName} onChange={(e) => set({ customerName: e.target.value })} />
               </Field>
-              <Field label="Salesperson" required error={errors.salesperson}>
+              <Field label="Requested By" required error={errors.salesperson}>
                 <input className="input" value={f.salesperson} aria-invalid={!!errors.salesperson} onChange={(e) => set({ salesperson: e.target.value })} />
               </Field>
             </div>

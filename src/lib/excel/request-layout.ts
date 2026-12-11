@@ -22,7 +22,7 @@ export const LABELS_ABOVE_MARKERS = [TEMPLATE_MARKER];
 /** Earlier forms (value to the right of the label), still read the old way. */
 export const LEGACY_MARKERS = ["SAMPLING_REQUEST_FORM_V2"];
 /** The version printed on the form. 3.x forms share the V3 marker: same fields, labels above their boxes. */
-export const FORM_VERSION = "3.1";
+export const FORM_VERSION = "3.2";
 
 export type DetailField = "requestDate" | "customerName" | "salesperson" | "requestRemarks";
 
@@ -31,9 +31,10 @@ export const DETAIL_FIELDS: Record<DetailField, { label: string; required: boole
   requestDate: { label: "Date of Request", required: true, synonyms: ["date of request", "request date", "requested on", "date"] },
   customerName: { label: "Customer Name", required: true, synonyms: ["customer name", "customer", "client name", "client", "party name"] },
   salesperson: {
-    label: "Salesperson",
+    label: "Requested By",
     required: true,
-    synonyms: ["salesperson", "sales person", "salesman", "sales executive", "sales rep", "requested by"],
+    // "Salesperson" was the label up to form version 3.1: those forms are still read.
+    synonyms: ["requested by", "salesperson", "sales person", "salesman", "sales executive", "sales rep", "requester", "requested by name"],
   },
   requestRemarks: { label: "Request Remarks", required: false, synonyms: ["request remarks", "general remarks", "overall remarks"] },
 };

@@ -178,8 +178,8 @@ function validateOne(input: RowInput, excluded: boolean, ctx: ValidationContext,
   else if (customerName.length > 200) errors.push({ field: "customerName", message: "Customer Name is too long" });
 
   const salesperson = cleanText(input.salesperson);
-  if (!salesperson) errors.push({ field: "salesperson", message: "Salesperson is required" });
-  else if (salesperson.length > 120) errors.push({ field: "salesperson", message: "Salesperson is too long" });
+  if (!salesperson) errors.push({ field: "salesperson", message: "Requested By is required" });
+  else if (salesperson.length > 120) errors.push({ field: "salesperson", message: "Requested By is too long" });
 
   let colour: ColourRef | null = null;
   let colourSuggestions: ColourRef[] = [];

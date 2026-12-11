@@ -302,11 +302,11 @@ export function SalespersonChart({ people, reportHref }: { people: Salesperson[]
   const more = people.length - top.length;
   return (
     <ChartCard
-      title="Salesperson performance"
+      title="Requested By: performance"
       subtitle={metric === "pieces" ? "Pieces requested and issued, top 10" : "Requests received, top 10"}
       actions={
         <Segmented
-          label="Salesperson metric"
+          label="Requested By metric"
           value={metric}
           onChange={(v) => setMetric(v as "pieces" | "requests")}
           options={[
@@ -316,12 +316,12 @@ export function SalespersonChart({ people, reportHref }: { people: Salesperson[]
         />
       }
       table={{
-        columns: [{ label: "Salesperson" }, { label: "Requests", numeric: true }, { label: "Requested (pcs)", numeric: true }, { label: "Issued (pcs)", numeric: true }],
+        columns: [{ label: "Requested By" }, { label: "Requests", numeric: true }, { label: "Requested (pcs)", numeric: true }, { label: "Issued (pcs)", numeric: true }],
         rows: [...people].sort((a, b) => b.requested - a.requested).map((p) => [p.name, p.requests, p.requested, p.issued]),
       }}
       footer={
         <Link href={reportHref} className="text-brand hover:underline">
-          {more > 0 ? `${more} more salesperson${more === 1 ? "" : "s"} · ` : ""}Customers served, open and dispatched requests → Salesperson-wise Analysis
+          {more > 0 ? `${more} more name${more === 1 ? "" : "s"} · ` : ""}Customers served, open and dispatched requests → Requested By-wise Analysis
         </Link>
       }
     >

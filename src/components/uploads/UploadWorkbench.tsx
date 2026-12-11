@@ -285,9 +285,9 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-100 bg-brand-50/60 px-4 py-3">
           <FileSpreadsheet className="h-5 w-5 shrink-0 text-brand" />
           <div className="min-w-[14rem] flex-1 text-sm">
-            <div className="font-medium text-gray-900">Request Form for salespersons</div>
+            <div className="font-medium text-gray-900">Request Form (Excel)</div>
             <div className="text-gray-600">
-              Share this Excel form with every salesperson. They fill it in Excel (no ERP login needed), save it and email it to you; you upload it here. Download it again after adding colours, so its lists include them.
+              Share this Excel form with everyone who requests samples. They fill it in Excel (no ERP login needed), save it and email it to you; you upload it here. Download it again after adding colours, so its lists include them.
             </div>
           </div>
           <DownloadRequestFormButton />
@@ -394,14 +394,14 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         )}
         {orphan.length > 0 && (
           <button type="button" className="btn-secondary btn-sm" onClick={fillDown}>
-            <Copy className="h-3.5 w-3.5" /> Fill blank Date / Customer / Salesperson from the row above
+            <Copy className="h-3.5 w-3.5" /> Fill blank Date / Customer / Requested By from the row above
           </button>
         )}
       </div>
 
       {orphan.length > 0 && !onlyShort && (
         <GroupBlock
-          title="Rows missing Request Date, Customer Name or Salesperson"
+          title="Rows missing Request Date, Customer Name or Requested By"
           subtitle="These rows can't be assigned to a request until the details are filled."
           tone="red"
           collapsed={false}
@@ -581,7 +581,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
               <Cell label="Customer" error={err("customerName")}>
                 <input className="input input-sm" aria-invalid={!!err("customerName")} value={r.input.customerName} onChange={(e) => setField(r.rowNumber, { customerName: e.target.value })} />
               </Cell>
-              <Cell label="Salesperson" error={err("salesperson")}>
+              <Cell label="Requested By" error={err("salesperson")}>
                 <input className="input input-sm" aria-invalid={!!err("salesperson")} value={r.input.salesperson} onChange={(e) => setField(r.rowNumber, { salesperson: e.target.value })} />
               </Cell>
               <Cell label="Colour" error={err("colour")} warning={warn("colour")}>

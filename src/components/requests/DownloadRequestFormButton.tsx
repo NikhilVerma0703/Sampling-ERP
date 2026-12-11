@@ -11,7 +11,7 @@ export function DownloadRequestFormButton({ variant = "secondary", className }: 
       href="/api/templates/request"
       download
       className={cn(variant === "primary" ? "btn-primary" : "btn-secondary", "whitespace-nowrap", className)}
-      title="The blank Excel form for salespersons, with today's colour list"
+      title="The blank Excel Request Form, with today's colour list"
     >
       <FileSpreadsheet className="h-4 w-4" /> Download Request Form (Excel)
     </a>

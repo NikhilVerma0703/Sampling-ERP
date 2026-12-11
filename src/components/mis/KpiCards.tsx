@@ -27,7 +27,7 @@ export function KpiCards({ totals: t, stock }: { totals: Totals; stock: Stock })
         value={n(stock.pieces)}
         unit="pcs"
         caption={`On hand now in ${n(stock.specs)} specification${stock.specs === 1 ? "" : "s"} · ${pcs(stock.openDemand)} on open requests`}
-        note="Current stock: date, customer and salesperson filters don't apply"
+        note="Current stock: date, customer and Requested By filters don't apply"
       />
       <Kpi
         label="Request Fulfilment Rate"

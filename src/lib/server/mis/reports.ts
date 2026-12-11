@@ -282,7 +282,7 @@ async function salespersonReport(f: MisFilters): Promise<ReportData> {
     truncated: rows.length > MAX_ROWS,
     summary: [
       ...totalsSummary(totals),
-      { label: "Salespersons", value: qty(out.length) },
+      { label: "Requested By names", value: qty(out.length) },
       ...(top && n(top.requested) > 0 ? [{ label: "Most samples requested", value: String(top.salesperson), hint: `${qty(n(top.requested))} pcs · ${formatPct(Number(top.share))} of demand` }] : []),
     ],
   };

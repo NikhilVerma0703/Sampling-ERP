@@ -12,7 +12,7 @@ export default function RequestFormPage() {
     <>
       <PageHeader
         title="Sampling Request Form"
-        description="Enter a request received by phone or email. Salespersons use the Request Form (Excel) instead: download it here and share it; they fill it in, save it and email it back for upload."
+        description="Enter a request received by phone or email. Or use the Request Form (Excel): download it here and share it; it is filled in, saved and emailed back for upload."
         actions={<DownloadRequestFormButton />}
       />
       <SectionTabs section="intake" />

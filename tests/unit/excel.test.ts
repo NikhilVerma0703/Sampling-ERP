@@ -59,8 +59,8 @@ describe("Request Form (Excel)", () => {
     // The title and the line under it run the full width (no document box beside them).
     expect(["J2", "J3", "J4"].map((a) => ws.getCell(a).master.address)).toEqual(["B2", "B2", "B4"]);
     expect(cellText(ws.getCell("B6").value)).toBe("A. REQUEST DETAILS");
-    // Date · Customer · Salesperson · Request Remarks side by side, each caption above its box.
-    expect(["B7", "D7", "F7", "H7"].map((a) => cellText(ws.getCell(a).value))).toEqual(["Date of Request *", "Customer Name *", "Salesperson *", "Request Remarks"]);
+    // Date · Customer · Requested By · Request Remarks side by side, each caption above its box.
+    expect(["B7", "D7", "F7", "H7"].map((a) => cellText(ws.getCell(a).value))).toEqual(["Date of Request *", "Customer Name *", "Requested By *", "Request Remarks"]);
     expect(["B8", "D8", "F8", "H8"].map((a) => ws.getCell(a).isMerged)).toEqual([true, true, true, true]);
     expect(cellText(ws.getCell("B11").value)).toBe("B. COLOUR NAMES & SPECIFICATIONS");
     // Above each heading, how the column is filled.
@@ -283,6 +283,35 @@ describe("Request Form (Excel)", () => {
     expect(validate(parsed.rows).summary).toMatchObject({ totalRows: 2, validRows: 2, errorRows: 0, requestCount: 1 });
   });
 
+  it("reads forms from before Requested By was renamed (version 3.1 and older said Salesperson), and plain tables with either heading", async () => {
+    const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
+      requestDate: DEC5,
+      customerName: "Acme",
+      salesperson: "Ravi",
+      remarks: null,
+      lines: [["Aurora", "Echo White", "5×10", "20mm", "Polish", 2]],
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(filled as unknown as ArrayBuffer);
+    const form = wb.getWorksheet(REQUEST_SHEET_NAME)!;
+    expect(cellText(form.getCell("F7").value)).toBe("Requested By *");
+    form.getCell("F7").value = "Salesperson *"; // the caption on forms handed out before
+    const parsed = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.rows[0]).toMatchObject({ customerName: "Acme", salesperson: "Ravi" });
+
+    for (const heading of ["Requested By", "Salesperson"]) {
+      const flat = new ExcelJS.Workbook();
+      flat.addWorksheet("Requests").addRows([
+        ["Request Date", "Customer Name", heading, "Colour Name", "Size", "Thickness", "Finish Type", "Quantity"],
+        ["05-12-2026", "Stone Co", "Meera", "Echo White | Aurora | 1001", "5x10", "20mm", "Polish", 1],
+      ]);
+      const res = await parseRequestWorkbook(Buffer.from(await flat.xlsx.writeBuffer()));
+      if (!res.ok) throw new Error(res.error);
+      expect(res.rows[0]).toMatchObject({ customerName: "Stone Co", salesperson: "Meera" });
+    }
+  });
+
   it("still recognises the form when the hidden sheet and the file properties are lost (e.g. re-saved by another app)", async () => {
     const filled = await fillRequestForm(await buildRequestTemplate({ colours, ...lists }), {
       requestDate: DEC5,
@@ -347,7 +376,7 @@ describe("Request Form (Excel)", () => {
     ws.addRow(["Colour Name", "Size", "Thickness", "Finish Type", "Quantity"]);
     const res = await parseRequestWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
     expect(res).toMatchObject({ ok: false });
-    if (!res.ok) expect(res.error).toMatch(/Missing request detail\(s\): Date of Request, Salesperson/);
+    if (!res.ok) expect(res.error).toMatch(/Missing request detail\(s\): Date of Request, Requested By/);
   });
 
   it("rejects a file that is not Excel", async () => {

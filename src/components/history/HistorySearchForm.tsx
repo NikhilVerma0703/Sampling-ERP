@@ -75,7 +75,7 @@ export function HistorySearchForm({ initial, customers, salespersons }: { initia
         </label>
         <label className="block">
           <span className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-            <UserRound className="h-3.5 w-3.5" /> Salesperson name
+            <UserRound className="h-3.5 w-3.5" /> Requested By
           </span>
           <input
             className={cn("input", changed("salesperson") && UNAPPLIED)}

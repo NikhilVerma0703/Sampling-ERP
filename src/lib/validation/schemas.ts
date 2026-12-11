@@ -57,7 +57,7 @@ export const requestFormSchema = z
   .object({
     requestDate: isoDate,
     customerName: trimmed(200, "Customer Name").min(1, "Customer Name is required"),
-    salesperson: trimmed(120, "Salesperson").min(1, "Salesperson is required"),
+    salesperson: trimmed(120, "Requested By").min(1, "Requested By is required"),
     remarks: optionalText(1000),
     colours: z
       .array(
@@ -100,7 +100,7 @@ export type RequestFormValues = z.output<typeof requestFormSchema>;
 const requestFields = z.object({
   requestDate: isoDate,
   customerName: trimmed(200, "Customer Name").min(1, "Customer Name is required"),
-  salesperson: trimmed(120, "Salesperson").min(1, "Salesperson is required"),
+  salesperson: trimmed(120, "Requested By").min(1, "Requested By is required"),
   status: z.enum(REQUEST_STATUSES).nullable().optional().transform((v) => v ?? null),
   statusOther: optionalText(80),
   transportMode: z.enum(TRANSPORT_MODES).nullable().optional().transform((v) => v ?? null),

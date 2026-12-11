@@ -1,5 +1,5 @@
 // The Sampling Request Form as an Excel workbook: the company's standard form
-// for sample requests. Salespersons fill it, save it and email it to the
+// for sample requests. The requester fills it, saves it and emails it to the
 // Sampling In-charge, who uploads it on the Request Upload screen. The layout
 // comes from request-layout.ts, which the upload parser reads with as well, and
 // follows the web Request Form: A. Request Details (labels above their boxes),
@@ -17,7 +17,7 @@
 // cells are filled in by the form; red and amber are live checks.
 //
 // Dropdowns use the "warning" error style, so a value that isn't in the list (a
-// new size, a new colour) can still be typed: Excel asks, the salesperson clicks
+// new size, a new colour) can still be typed: Excel asks, the requester clicks
 // Yes, the cell turns amber, and the upload screen flags it for the In-charge.
 // The Colour Name list follows the row's Series, and the Colour Code fills in by
 // itself. The form sheet is protected without a password so its labels,
@@ -657,7 +657,7 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
 
   section("1.  Quick start");
   const steps: [string, string][] = [
-    ["Request details. ", "Enter the Date of Request, the Customer Name and your name as Salesperson. Request Remarks are optional and apply to the whole request."],
+    ["Request details. ", "Enter the Date of Request, the Customer Name and your name under Requested By. Request Remarks are optional and apply to the whole request."],
     ["Series, then Colour Name. ", "Select the Series first. The Colour Name list then shows only that series, and the Colour Code fills in automatically."],
     ["Specification and quantity. ", "Select or type the Size, Thickness and Finish Type, and enter the Quantity in pieces. Use one line per colour and specification: the same colour in two sizes takes two lines."],
     ["Save and send. ", "Save the file as an Excel Workbook (.xlsx), for example \"Request - Customer - Date.xlsx\", and email it to the Sampling In-charge. Use a fresh copy of the form for each request."],
@@ -755,7 +755,7 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
 
   section("6.  Before you send");
   for (const t of [
-    "Date of Request, Customer Name and Salesperson are filled in.",
+    "Date of Request, Customer Name and Requested By are filled in.",
     "Every line has a Colour Name, Size, Thickness, Finish Type and Quantity, and no red boxes remain.",
     "Any amber boxes are intended (a new colour or specification).",
     "The file is saved as .xlsx: not as a PDF, a photo or a screenshot.",

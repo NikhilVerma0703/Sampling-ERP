@@ -16,7 +16,7 @@ export default async function UploadPage() {
     <>
       <PageHeader
         title="Request Upload"
-        description="Upload the Excel request forms received from salespersons. Every row is checked against the colour master and shown here before import. One request per Date + Customer + Salesperson; one line per colour and specification."
+        description="Upload the filled-in Excel request forms you receive. Every row is checked against the colour master and shown here before import. One request per Date + Customer + Requested By; one line per colour and specification."
         actions={<DownloadRequestFormButton />}
       />
       <SectionTabs section="intake" />

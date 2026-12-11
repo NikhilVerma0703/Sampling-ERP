@@ -22,7 +22,7 @@ type SnapshotRow = {
 const FIELDS: [keyof RowInput, string][] = [
   ["requestDate", "Date"],
   ["customerName", "Customer"],
-  ["salesperson", "Salesperson"],
+  ["salesperson", "Requested By"],
   ["colourText", "Colour"],
   ["size", "Size"],
   ["thickness", "Thickness"],

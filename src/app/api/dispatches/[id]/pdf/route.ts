@@ -32,7 +32,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const info: [string, string][] = [
     ["Request ID", d.request.requestNo],
     ["Customer", d.request.customerName],
-    ["Salesperson", d.request.salesperson],
+    ["Requested By", d.request.salesperson],
     ["Request date", formatDay(d.request.requestDate)],
     ["Dispatch date", formatDay(d.dispatchDate)],
     ["Transport", transportSummary(d)],

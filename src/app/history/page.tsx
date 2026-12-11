@@ -29,7 +29,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader
         title="Request History / Search"
-        description="Find every sample request ever recorded by customer or salesperson — pending, completed and dispatched — with each colour line, what was issued and how it was sent."
+        description="Find every sample request ever recorded by Customer or Requested By — pending, completed and dispatched — with each colour line, what was issued and how it was sent."
         actions={
           data.total > 0 ? (
             <ExportButtons href={`/api/export/history${qs ? `?${qs}` : ""}`} />
@@ -73,7 +73,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
 function describeSearch(p: HistoryParams) {
   const parts: string[] = [];
   if (p.customer) parts.push(`customer “${p.customer}”`);
-  if (p.salesperson) parts.push(`salesperson “${p.salesperson}”`);
+  if (p.salesperson) parts.push(`requested by “${p.salesperson}”`);
   if (p.from || p.to) parts.push(`dated ${p.from ? formatDay(p.from) : "…"} – ${p.to ? formatDay(p.to) : "…"}`);
   return parts.length ? `Requests for ${parts.join(", ")}` : "Filtered requests";
 }
@@ -121,7 +121,7 @@ function RequestCard({ r, p }: { r: HistoryRequest; p: HistoryParams }) {
             <Link href={`/history?customer=${encodeURIComponent(r.customerName)}`} className="font-medium text-gray-900 hover:text-brand hover:underline">
               <Mark text={r.customerName} q={p.customer} />
             </Link>
-            <span className="text-gray-500"> · Salesperson </span>
+            <span className="text-gray-500"> · Requested By </span>
             <Link href={`/history?salesperson=${encodeURIComponent(r.salesperson)}`} className="font-medium text-gray-900 hover:text-brand hover:underline">
               <Mark text={r.salesperson} q={p.salesperson} />
             </Link>
