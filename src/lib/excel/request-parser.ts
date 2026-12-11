@@ -1,4 +1,4 @@
-// Reads an uploaded Sampling Request workbook into RowInput rows.
+// Reads an uploaded Sample Request workbook into RowInput rows.
 //
 // The headings and labels come from request-layout.ts, the same definition the
 // Excel template is built from. Two shapes are read:
@@ -117,12 +117,12 @@ export async function parseRequestWorkbook(data: ArrayBuffer | Buffer): Promise<
     ].filter(Boolean);
     return {
       ok: false,
-      error: `This sheet is not in the Sampling Request format. ${parts.join(" ")} Download the latest Request Form from the ERP and use it.`,
+      error: `This sheet is not in the Sample Request format. ${parts.join(" ")} Download the latest Request Form from the ERP and use it.`,
     };
   }
   return {
     ok: false,
-    error: "No Sampling Request sheet was found in this workbook. Download the Request Form (Excel) from the ERP and use its 'Request Form' sheet.",
+    error: "No Sample Request sheet was found in this workbook. Download the Request Form (Excel) from the ERP and use its 'Request Form' sheet.",
   };
 }
 

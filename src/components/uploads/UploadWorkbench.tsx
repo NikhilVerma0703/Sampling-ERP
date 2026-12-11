@@ -279,7 +279,7 @@ export function UploadWorkbench({ colours: initialColours, series, specRefs, spe
         >
           <FileUp className="mb-3 h-10 w-10 text-gray-400" />
           <span className="text-base font-medium text-gray-800">{busy ? `Reading ${file?.name}…` : "Drop the request Excel here, or click to choose"}</span>
-          <span className="mt-1 text-sm text-gray-500">The standard Sampling Request Form (.xlsx). You will see every row before anything is saved.</span>
+          <span className="mt-1 text-sm text-gray-500">The standard Sample Request Form (.xlsx). You will see every row before anything is saved.</span>
           <input ref={inputRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
         </label>
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-100 bg-brand-50/60 px-4 py-3">

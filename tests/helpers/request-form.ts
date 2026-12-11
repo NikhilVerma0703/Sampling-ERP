@@ -1,4 +1,4 @@
-// Test helpers for the Sampling Request Form: fill the generated form the way a
+// Test helpers for the Sample Request Form: fill the generated form the way a
 // salesperson types into its boxes, fill a form of the earlier layout (version
 // 2, values to the right of the labels), or build a plain table (details on
 // every row) like older forms and combined files.

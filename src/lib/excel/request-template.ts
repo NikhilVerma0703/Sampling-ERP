@@ -1,4 +1,4 @@
-// The Sampling Request Form as an Excel workbook: the company's standard form
+// The Sample Request Form as an Excel workbook: the company's standard form
 // for sample requests. The requester fills it, saves it and emails it to the
 // Sampling In-charge, who uploads it on the Request Upload screen. The layout
 // comes from request-layout.ts, which the upload parser reads with as well, and
@@ -160,7 +160,7 @@ export async function buildRequestTemplate(opts: TemplateOptions): Promise<Buffe
   const wb = new ExcelJS.Workbook();
   wb.creator = company ?? "Sampling ERP";
   wb.company = company ?? "";
-  wb.title = "Sampling Request Form";
+  wb.title = "Sample Request Form";
   wb.subject = "Sample request to the Sampling In-charge";
   wb.keywords = TEMPLATE_MARKER;
   wb.created = new Date();
@@ -188,17 +188,17 @@ export async function buildRequestTemplate(opts: TemplateOptions): Promise<Buffe
         zoomScale: 100,
       },
     ],
-    headerFooter: footer("Sampling Request Form"),
+    headerFooter: footer("Sample Request Form"),
   });
   const help = wb.addWorksheet("Instructions", {
     properties: { tabColor: { argb: BRAND_MID } },
     views: [{ showGridLines: false, showRowColHeaders: false }],
-    headerFooter: footer("Sampling Request Form: Instructions"),
+    headerFooter: footer("Sample Request Form: Instructions"),
   });
   const colourSheet = wb.addWorksheet("Colour List", {
     properties: { tabColor: { argb: "FF8FB3BC" } },
     views: [{ state: "frozen", ySplit: COLOUR_LIST.header, showGridLines: false, showRowColHeaders: false }],
-    headerFooter: footer("Sampling Request Form: Colour List"),
+    headerFooter: footer("Sample Request Form: Colour List"),
   });
   const lists = wb.addWorksheet("Lists", { state: "veryHidden" });
 
@@ -324,7 +324,7 @@ function buildForm(
   letterhead(ws, {
     left: FIRST_COL,
     right: LAST_COL,
-    title: "Sampling Request Form",
+    title: "Sample Request Form",
     subtitle: [
       ...(o.company ? [run(`${o.company}   `, 9.5, BRAND_MID, { bold: true })] : []),
       run("Request for product samples. One form per customer request.", 9.5, MUTED),
@@ -700,7 +700,7 @@ function buildInstructions(ws: ExcelJS.Worksheet, o: { today: string; company: s
     title: "Instructions",
     subtitle: [
       ...(o.company ? [run(`${o.company}   `, 9.5, BRAND_MID, { bold: true })] : []),
-      run("How to complete and send the Sampling Request Form.", 9.5, MUTED),
+      run("How to complete and send the Sample Request Form.", 9.5, MUTED),
     ],
   });
   let r = 6;

@@ -1,6 +1,6 @@
 "use client";
 
-// Sampling Request Form.
+// Sample Request Form.
 // 1. Request details (date, customer, salesperson).
 // 2. ONE unified Colour Name field (multi-select, Series → Code → Name).
 // 3. For EVERY selected colour, its own specification card. Each card can hold

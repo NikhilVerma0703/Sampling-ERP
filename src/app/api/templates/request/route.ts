@@ -16,7 +16,7 @@ const xlsxHeaders = (name: string) => ({
   "cache-control": "no-store",
 });
 
-/** The blank Sampling Request Form for salespersons, with today's colour master and options. */
+/** The blank Sample Request Form for salespersons, with today's colour master and options. */
 export async function GET() {
   const [colours, specs] = await Promise.all([listColours(), specLists()]);
   const buf = await buildRequestTemplate({ colours, ...specs, company: company() });

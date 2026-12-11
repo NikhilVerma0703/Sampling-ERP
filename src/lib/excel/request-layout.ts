@@ -1,4 +1,4 @@
-// The ONE definition of the Sampling Request Form layout. The Excel template
+// The ONE definition of the Sample Request Form layout. The Excel template
 // (request-template.ts) is built from it and the upload parser
 // (request-parser.ts) reads with it, so the form salespersons fill and the
 // format the ERP imports can't drift apart.

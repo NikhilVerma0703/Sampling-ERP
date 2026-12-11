@@ -1,4 +1,4 @@
-// The blank Sampling Request Form (Excel) the In-charge shares with salespersons.
+// The blank Sample Request Form (Excel) the In-charge shares with salespersons.
 // Generated on each download, so its dropdowns hold the colour master and
 // options of that day.
 

@@ -55,7 +55,7 @@ describe("Request Form (Excel)", () => {
     expect(wb.keywords).toBe(TEMPLATE_MARKER);
 
     const ws = wb.getWorksheet(REQUEST_SHEET_NAME)!;
-    expect(cellText(ws.getCell("B2").value)).toBe("Sampling Request Form");
+    expect(cellText(ws.getCell("B2").value)).toBe("Sample Request Form");
     // The title and the line under it run the full width (no document box beside them).
     expect(["J2", "J3", "J4"].map((a) => ws.getCell(a).master.address)).toEqual(["B2", "B2", "B4"]);
     expect(cellText(ws.getCell("B6").value)).toBe("A. REQUEST DETAILS");
