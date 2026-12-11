@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { groupNumber } from "@/lib/domain/stock-groups";
 import { QTY, exportTable, filtersLine, pcs } from "@/lib/export/table-export";
-import { listSeries } from "@/lib/server/colours";
+import { listColours, listSeries } from "@/lib/server/colours";
 import { listStock, type StockListParams } from "@/lib/server/inventory";
 import { listSpecOptions } from "@/lib/server/specs";
 
@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   const params: StockListParams = {
     q: get("q"),
     seriesId: get("seriesId"),
+    colourId: get("colourId"),
     sizeId: get("sizeId"),
     thicknessId: get("thicknessId"),
     finishId: get("finishId"),
@@ -24,8 +25,9 @@ export async function GET(req: NextRequest) {
     dir: get("dir") as "asc" | "desc" | undefined,
     all: true,
   };
-  const [{ rows }, series, specs] = await Promise.all([listStock(params), listSeries(), listSpecOptions()]);
+  const [{ rows }, series, colours, specs] = await Promise.all([listStock(params), listSeries(), listColours(), listSpecOptions()]);
   const specName = (id?: string) => specs.find((s) => s.id === id)?.value ?? id;
+  const colour = colours.find((c) => c.id === params.colourId);
 
   return exportTable(req.nextUrl, {
     title: "Stock Balance",
@@ -34,6 +36,7 @@ export async function GET(req: NextRequest) {
       [
         params.q && `Search: "${params.q}"`,
         params.seriesId && `Series: ${series.find((s) => s.id === params.seriesId)?.name ?? params.seriesId}`,
+        params.colourId && `Colour: ${colour ? `${colour.name}${colour.code ? ` (${colour.code})` : ""}` : params.colourId}`,
         params.sizeId && `Size: ${specName(params.sizeId)}`,
         params.thicknessId && `Thickness: ${specName(params.thicknessId)}`,
         params.finishId && `Finish: ${specName(params.finishId)}`,

@@ -124,6 +124,22 @@ describe("Stock Balance order and numbering", () => {
     expect(whites.rows[0].group!.series).toEqual({ colours: 2, combinations: 7, pieces: 134 });
   });
 
+  it("filters by colour (the All colours dropdown), alone or with its series", async () => {
+    const echoId = (await prisma.colour.findFirstOrThrow({ where: { code: "1001" } })).id;
+    const echo = await listStock({ colourId: echoId, all: true });
+    expect(echo.rows.map(label)).toEqual([
+      "1.1.1 Echo White 5×10 20mm Polish",
+      "1.1.1 Echo White 5×10 20mm Honed",
+      "1.1.1 Echo White 5×10 8mm Suede",
+      "1.1.2 Echo White 8×12 20mm Polish",
+      "1.1.2 Echo White 8×12 8mm Leather",
+      "1.1.3 Echo White 7×3.5 20mm Polish",
+    ]);
+    expect(echo.rows[0].group!.series).toEqual({ colours: 1, combinations: 6, pieces: 129 });
+    // A colour from another series than the one picked: nothing matches.
+    expect((await listStock({ seriesId: nebula, colourId: echoId, all: true })).rows).toEqual([]);
+  });
+
   it("sorting by a column gives a flat list without group numbers", async () => {
     const res = await listStock({ sort: "quantity", dir: "desc", page: 1, pageSize: 10 });
     expect(res.grouped).toBe(false);

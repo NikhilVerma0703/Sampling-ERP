@@ -876,7 +876,8 @@ function groupBySeries(colours: ColourRef[]): ColourRef[] {
   return [...colours].sort(
     (a, b) =>
       order.get(a.seriesName)! - order.get(b.seriesName)! ||
-      (a.code ?? "~").localeCompare(b.code ?? "~", undefined, { numeric: true }) ||
+      Number(a.code === null) - Number(b.code === null) || // colours without a code last
+      (a.code ?? "").localeCompare(b.code ?? "", undefined, { numeric: true }) ||
       a.name.localeCompare(b.name),
   );
 }

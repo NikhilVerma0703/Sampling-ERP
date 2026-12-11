@@ -19,7 +19,8 @@ export async function listColours(db: Tx = prisma): Promise<ColourDto[]> {
       (a, b) =>
         a._o - b._o ||
         a.seriesName.localeCompare(b.seriesName) ||
-        (a.code ?? "~").localeCompare(b.code ?? "~", undefined, { numeric: true }) ||
+        Number(a.code === null) - Number(b.code === null) || // colours without a code last
+        (a.code ?? "").localeCompare(b.code ?? "", undefined, { numeric: true }) ||
         a.name.localeCompare(b.name),
     )
     .map(({ _o, ...c }) => c);

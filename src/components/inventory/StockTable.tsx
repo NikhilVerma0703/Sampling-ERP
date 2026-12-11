@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { History, ListTree } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Badge } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { FilterForm, FilterSelect, Pagination, SearchBox, SortHeader, useQueryUpdater } from "@/components/ui/ListControls";
+import { FilterForm, FilterSelect, Pagination, SearchBox, SortHeader, UNAPPLIED, useFilterDraft, useQueryUpdater } from "@/components/ui/ListControls";
 import { formatDateTime } from "@/lib/domain/dates";
 import { groupNumber } from "@/lib/domain/stock-groups";
 import type { StockRow } from "@/lib/server/inventory";
 import { cn } from "@/lib/utils";
 
 type Opt = { value: string; label: string };
+type ColourOpt = Opt & { seriesId: string; seriesName: string };
 const n = (x: number) => x.toLocaleString("en-IN");
 const sameSize = (a: StockRow | undefined, b: StockRow) => !!a && a.colourId === b.colourId && a.size === b.size;
 
@@ -27,6 +28,7 @@ export function StockTable({
   pageSize,
   grouped,
   series,
+  colours,
   sizes,
   thicknesses,
   finishes,
@@ -37,6 +39,7 @@ export function StockTable({
   pageSize: number;
   grouped: boolean;
   series: Opt[];
+  colours: ColourOpt[];
   sizes: Opt[];
   thicknesses: Opt[];
   finishes: Opt[];
@@ -193,9 +196,10 @@ export function StockTable({
       renderBeforeRow={grouped ? headings : undefined}
       toolbar={
         <>
-          <FilterForm keys={["q", "seriesId", "sizeId", "thicknessId", "finishId", "stock"]} clearAlso={["sort", "dir"]}>
+          <FilterForm keys={["q", "seriesId", "colourId", "sizeId", "thicknessId", "finishId", "stock"]} clearAlso={["sort", "dir"]}>
           <SearchBox placeholder="Search colour, code, series…" />
           <FilterSelect paramKey="seriesId" placeholder="All series" options={series} />
+          <ColourFilter colours={colours} />
           <FilterSelect paramKey="sizeId" placeholder="Any size" options={sizes} />
           <FilterSelect paramKey="thicknessId" placeholder="Any thickness" options={thicknesses} />
           <FilterSelect paramKey="finishId" placeholder="Any finish" options={finishes} />
@@ -219,6 +223,48 @@ export function StockTable({
       footer={<Pagination page={page} pageSize={pageSize} total={total} />}
       empty={<div className="p-10 text-center text-sm text-gray-500">No stock matches. Add stock from “Add / Adjust Stock”.</div>}
     />
+  );
+}
+
+/**
+ * All colours, grouped by series; with a series picked, only that series' colours.
+ * Picking another series clears a colour that isn't in it.
+ */
+function ColourFilter({ colours }: { colours: ColourOpt[] }) {
+  const f = useFilterDraft();
+  const seriesId = f.value("seriesId");
+  const colourId = f.value("colourId");
+  const list = useMemo(() => (seriesId ? colours.filter((c) => c.seriesId === seriesId) : colours), [colours, seriesId]);
+  useEffect(() => {
+    if (colourId && !list.some((c) => c.value === colourId)) f.set("colourId", "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seriesId]);
+  const groups = useMemo(() => {
+    const m = new Map<string, ColourOpt[]>();
+    for (const c of list) m.set(c.seriesName, [...(m.get(c.seriesName) ?? []), c]);
+    return [...m];
+  }, [list]);
+  const option = (c: ColourOpt) => (
+    <option key={c.value} value={c.value}>
+      {c.label}
+    </option>
+  );
+  return (
+    <select
+      aria-label="Colour"
+      className={cn("input w-auto min-w-[9rem] max-w-[16rem]", f.changed("colourId") && UNAPPLIED)}
+      value={colourId}
+      onChange={(e) => f.set("colourId", e.target.value)}
+    >
+      <option value="">All colours</option>
+      {seriesId
+        ? list.map(option)
+        : groups.map(([name, cs]) => (
+            <optgroup key={name} label={name}>
+              {cs.map(option)}
+            </optgroup>
+          ))}
+    </select>
   );
 }
 

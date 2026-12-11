@@ -101,14 +101,14 @@ describe("Request Form (Excel)", () => {
     const col = (c: string) => [2, 3, 4].map((r) => hidden.getCell(`${c}${r}`).value ?? null);
     expect([2, 3].map((r) => hidden.getCell(`E${r}`).value)).toEqual(["Aurora", "Nebula"]);
     expect(col("G")).toEqual(["Aurora", "Aurora", "Nebula"]);
-    expect(col("H")).toEqual(["Super White", "Echo White", "Alabaster"]); // same order as the app's colour lists
-    expect(col("I")).toEqual([null, "1001", "3001"]); // a colour without a code has an empty code
-    expect(col("J")).toEqual(["Super White | Aurora", "Echo White | Aurora | 1001", "Alabaster | Nebula | 3001"]);
+    expect(col("H")).toEqual(["Echo White", "Super White", "Alabaster"]); // same order as the app's colour lists: without a code last
+    expect(col("I")).toEqual(["1001", null, "3001"]); // a colour without a code has an empty code
+    expect(col("J")).toEqual(["Echo White | Aurora | 1001", "Super White | Aurora", "Alabaster | Nebula | 3001"]);
     expect(hidden.getCell("Z1").value).toBe(TEMPLATE_MARKER);
 
     const list = wb.getWorksheet("Colour List")!;
     expect(list.getRow(7).values).toEqual([undefined, undefined, "S.No", "Series", "Colour Code", "Colour Name", "Status"]);
-    expect(["C8", "D8", "E8", "F8"].map((a) => list.getCell(a).value)).toEqual(["Aurora", "—", "Super White", "Active"]);
+    expect(["C9", "D9", "E9", "F9"].map((a) => list.getCell(a).value)).toEqual(["Aurora", "—", "Super White", "Active"]);
     expect(list.views[0]).toMatchObject({ state: "frozen", ySplit: 7 });
   });
 

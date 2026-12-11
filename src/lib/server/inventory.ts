@@ -169,6 +169,7 @@ export async function createStockEntry(input: StockEntryInput) {
 export type StockListParams = {
   q?: string;
   seriesId?: string;
+  colourId?: string;
   sizeId?: string;
   thicknessId?: string;
   finishId?: string;
@@ -232,6 +233,7 @@ export async function listStock(params: StockListParams) {
     });
   }
   if (params.seriesId) and.push({ colour: { seriesId: params.seriesId } });
+  if (params.colourId) and.push({ colourId: params.colourId });
   if (params.sizeId) and.push({ sizeId: params.sizeId });
   if (params.thicknessId) and.push({ thicknessId: params.thicknessId });
   if (params.finishId) and.push({ finishId: params.finishId });

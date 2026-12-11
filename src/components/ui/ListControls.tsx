@@ -39,6 +39,13 @@ type FilterDraft = {
 };
 const FilterContext = createContext<FilterDraft | null>(null);
 
+/** The surrounding FilterForm's not-yet-applied values: for a control that depends on another (Series → Colour). */
+export function useFilterDraft() {
+  const f = useContext(FilterContext);
+  if (!f) throw new Error("useFilterDraft must be used inside a FilterForm");
+  return f;
+}
+
 /** Marks a control whose value is changed but not applied yet. */
 export const UNAPPLIED = "border-amber-400 bg-amber-50/40";
 

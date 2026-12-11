@@ -5,7 +5,7 @@ import { StockTable } from "@/components/inventory/StockTable";
 import { StockAutoRefresh } from "@/components/stock/StockAutoRefresh";
 import { PageHeader, StatCard } from "@/components/ui/basics";
 import { ExportButtons } from "@/components/ui/ExportButtons";
-import { listSeries } from "@/lib/server/colours";
+import { listColours, listSeries } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { listStock, type StockListParams } from "@/lib/server/inventory";
 import { listSpecOptions } from "@/lib/server/specs";
@@ -20,6 +20,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const params: StockListParams = {
     q: param(sp, "q"),
     seriesId: param(sp, "seriesId"),
+    colourId: param(sp, "colourId"),
     sizeId: param(sp, "sizeId"),
     thicknessId: param(sp, "thicknessId"),
     finishId: param(sp, "finishId"),
@@ -30,9 +31,10 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     pageSize: intParam(sp, "pageSize", 25),
   };
   const version = await stockVersion();
-  const [data, series, specs, totals] = await Promise.all([
+  const [data, series, colours, specs, totals] = await Promise.all([
     listStock(params),
     listSeries(),
+    listColours(),
     listSpecOptions(),
     prisma.stockItem.aggregate({ _sum: { quantity: true }, _count: { _all: true } }),
   ]);
@@ -63,6 +65,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         pageSize={data.pageSize}
         grouped={data.grouped}
         series={series.map((s) => ({ value: s.id, label: s.name }))}
+        colours={colours.map((c) => ({ value: c.id, label: c.code ? `${c.code} · ${c.name}` : c.name, seriesId: c.seriesId, seriesName: c.seriesName }))}
         sizes={opts("SIZE")}
         thicknesses={opts("THICKNESS")}
         finishes={opts("FINISH")}
