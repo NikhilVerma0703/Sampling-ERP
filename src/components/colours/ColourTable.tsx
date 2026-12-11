@@ -21,6 +21,8 @@ const NO_FILTERS = { q: "", series: "", status: "" };
 
 export type ColourRow = {
   id: string;
+  /** S.NO.: fixed per colour, so it stays the same when the list is filtered. */
+  serialNo: number;
   seriesName: string;
   code: string | null;
   name: string;
@@ -52,6 +54,13 @@ export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id:
   }, [rows, q, seriesFilter, status]);
 
   const columns: ColumnDef<ColourRow, unknown>[] = [
+    {
+      accessorKey: "serialNo",
+      header: "S.NO.",
+      enableHiding: false,
+      meta: { className: "w-16 px-2 text-center" },
+      cell: ({ row }) => <span className="text-xs font-semibold tabular-nums text-gray-500">{row.original.serialNo}</span>,
+    },
     { accessorKey: "seriesName", header: "Series" },
     { accessorKey: "code", header: "Colour Code", cell: ({ row }) => <span className="font-mono text-xs">{row.original.code ?? "—"}</span> },
     { accessorKey: "name", header: "Colour Name", cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },

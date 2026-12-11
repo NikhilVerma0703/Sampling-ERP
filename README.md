@@ -155,7 +155,7 @@ The grouping lives in one file, `src/components/layout/navigation.ts`: to add a 
 |  | **Add / Adjust Stock** | Opening stock, receipts, and adjustments (in or out, with a reason) by form or Excel upload. Each line starts with **Series Name**: choosing a series narrows the colour list, and choosing a colour fills in its series. The stock template has a Series Name column first; a colour that isn't in the series given is flagged in the preview. |
 |  | **Stock Transactions** | The full stock ledger, with balance before and after each movement. Search, type and date filters. |
 | Sampling MIS & Reports | KPIs & Charts + 4 reports | Five KPIs, four charts and four analytical reports (colour, series, customer, salesperson), all following one set of filters, with Excel and PDF export. See below. |
-| Colour Master | **Colour Master** | Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. Search, series and status filters. |
+| Colour Master | **Colour Master** | Every colour with its **S.NO.** (first column): a fixed number per colour, listed 1, 2, 3…; a colour added later takes the next number, and a filter keeps each colour's number. Add or edit colours (code optional) and mark them discontinued. Import the colour master Excel. Search, series and status filters. |
 
 ### Filters and downloads
 

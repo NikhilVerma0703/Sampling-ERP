@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as downloadRequestForm } from "@/app/api/templates/request/route";
 import { normaliseFinish, normaliseSize, normaliseThickness, type SpecNormalised } from "@/lib/domain/normalize";
 import { FORM } from "@/lib/excel/request-layout";
-import { createColour } from "@/lib/server/colours";
+import { applyMasterImport, createColour, planMasterImport, updateColour } from "@/lib/server/colours";
 import { prisma } from "@/lib/server/db";
 import { createStockEntry } from "@/lib/server/inventory";
 import { createDispatch, createRequest, deleteRequest, getRequestDetail, listRequests, patchRequest, updateRequestItem, type DispatchInput } from "@/lib/server/requests";
@@ -513,5 +513,27 @@ describe("request list", () => {
     // Sorting by status puts not-set first going up, last going down.
     expect((await listRequests({ sort: "status", dir: "asc" })).rows.map((r) => r.id)).toEqual([a.id, b.id]);
     expect((await listRequests({ sort: "status", dir: "desc" })).rows.map((r) => r.id)).toEqual([b.id, a.id]);
+  });
+});
+
+describe("Colour Master S.NO.", () => {
+  const serials = async () => (await prisma.colour.findMany({ orderBy: { serialNo: "asc" }, select: { name: true, serialNo: true } })).map((c) => [c.serialNo, c.name]);
+
+  it("numbers colours 1, 2, 3… as they are added, by hand or by a master import, and an edit keeps the number", async () => {
+    await createColour(prisma, { seriesName: "Aurora", code: "1002", name: "Snow" });
+    const rows = [
+      { series: "Kosmic", code: "5001", name: "Basalt", status: null, sheet: "Kosmic", row: 2, warnings: [] },
+      { series: "Kosmic", code: "5002", name: "Slate", status: null, sheet: "Kosmic", row: 3, warnings: [] },
+    ];
+    const plan = await planMasterImport(rows);
+    await applyMasterImport(rows, new Set(plan.map((p) => p.id)));
+    await updateColour(prisma, alab.id, { name: "Alabaster Matt", code: "3001", status: "DISCONTINUED" });
+    expect(await serials()).toEqual([
+      [1, "Echo White"],
+      [2, "Alabaster Matt"],
+      [3, "Snow"],
+      [4, "Basalt"],
+      [5, "Slate"],
+    ]);
   });
 });

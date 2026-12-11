@@ -230,6 +230,24 @@ async function clear() {
   console.log("Only the colour master is left. The app starts empty, ready for real use.");
 }
 
+/**
+ * S.NO. 1, 2, 3… in the order the Colour Master lists the colours (series, then code, colours
+ * without a code last, then name): the numbers the real database's colours got when S.NO. came
+ * in (see the colour_serial_no migration). An import alone would follow the file's row order.
+ */
+async function numberInListOrder() {
+  await prisma.$transaction([
+    prisma.$executeRawUnsafe(`UPDATE colours SET serial_no = -serial_no`), // out of the way first: S.NO. is unique
+    prisma.$executeRawUnsafe(
+      `UPDATE colours AS c SET serial_no = o.n
+       FROM (SELECT co.id, ROW_NUMBER() OVER (ORDER BY s.sort_order, s.name, co.code ASC NULLS LAST, co.name, co.id) AS n
+             FROM colours co JOIN series s ON s.id = co.series_id) AS o
+       WHERE o.id = c.id`,
+    ),
+    prisma.$queryRawUnsafe(`SELECT setval(pg_get_serial_sequence('colours', 'serial_no'), COALESCE((SELECT MAX(serial_no) FROM colours), 0) + 1, false)`),
+  ]);
+}
+
 async function main() {
   const t0 = Date.now();
   // The test database is rebuilt from the colour master file. The real database keeps the
@@ -251,6 +269,7 @@ async function main() {
     await applyMasterImport(masterRows, new Set(plan.filter((p) => p.defaultSelected).map((p) => p.id)));
     skipped = plan.filter((p) => !p.defaultSelected && p.action !== "UNCHANGED");
     await prisma.$executeRawUnsafe(`UPDATE audit_logs SET created_at = $1::timestamp`, SETUP); // colour master set-up
+    await numberInListOrder();
   }
   const dtos = await listColours();
   const matcher = new ColourMatcher(dtos);

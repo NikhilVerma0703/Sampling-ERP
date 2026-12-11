@@ -54,6 +54,8 @@ enum ColourSource {
 
 model Colour {
   id        String       @id @default(cuid())
+  /// S.NO. on the Colour Master: 1, 2, 3… Fixed per colour; a new colour takes the next number.
+  serialNo  Int          @unique @default(autoincrement()) @map("serial_no")
   seriesId  String       @map("series_id")
   series    Series       @relation(fields: [seriesId], references: [id], onDelete: Restrict)
   /// Optional: some colours have no code. Postgres allows many NULLs in a unique column.

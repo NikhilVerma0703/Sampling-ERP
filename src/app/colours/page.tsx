@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default async function ColoursPage() {
   const [colours, series, stock, lines] = await Promise.all([
-    prisma.colour.findMany({ include: { series: true }, orderBy: [{ series: { sortOrder: "asc" } }, { code: "asc" }, { name: "asc" }] }),
+    // Listed by S.NO. (1, 2, 3…); a colour added later comes after the others.
+    prisma.colour.findMany({ include: { series: true }, orderBy: { serialNo: "asc" } }),
     listSeries(),
     prisma.stockItem.groupBy({ by: ["colourId"], _sum: { quantity: true }, _count: { _all: true } }),
     prisma.requestItem.groupBy({ by: ["colourId"], _count: { _all: true } }),
@@ -20,6 +21,7 @@ export default async function ColoursPage() {
   const linesBy = new Map(lines.map((l) => [l.colourId, l._count._all]));
   const rows: ColourRow[] = colours.map((c) => ({
     id: c.id,
+    serialNo: c.serialNo,
     seriesName: c.series.name,
     code: c.code,
     name: c.name,
