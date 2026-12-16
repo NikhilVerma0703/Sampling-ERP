@@ -465,6 +465,27 @@ describe("colour master parser", () => {
     expect(byName["Alabster"].warnings[0]).toMatch(/Looks like "Alabaster"/);
     expect(res.rows).toHaveLength(6); // 4 coded + Super White + Alabster (kept, but flagged)
   });
+
+  it("reads the Eclipse block too: E- codes, its heading a few blank rows above them, 'ECLIPSE SERIES' as Eclipse", async () => {
+    const wb = new ExcelJS.Workbook();
+    const a = wb.addWorksheet("Sheet5");
+    a.addRow(["COLOR CODES - PACIFIC", "COLOR CODES - PACIFIC", null, null]);
+    a.addRow(["Kosmic", "Kosmic", "ECLIPSE SERIES", "ECLIPSE SERIES"]);
+    a.addRow([5001, "Aspen Aura", null, null]);
+    a.addRow([5002, "Astral Mist", null, null]);
+    a.addRow([5003, "Bianco Cristallo", "E-5001", "Taj Vein"]);
+    a.addRow([5004, "Cappuccino", "E-5002", "Mintara"]);
+    a.addRow([null, null, "E-5003", null]); // a code with no colour yet: skipped
+    a.addRow([null, null, "E-5004", "Lumina Cristal"]);
+    const res = await parseColourMaster(Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.rows.map((r) => `${r.series}|${r.code}|${r.name}`)).toEqual([
+      "Kosmic|5001|Aspen Aura", "Kosmic|5002|Astral Mist", "Kosmic|5003|Bianco Cristallo", "Kosmic|5004|Cappuccino",
+      "Eclipse|E-5001|Taj Vein", "Eclipse|E-5002|Mintara", "Eclipse|E-5004|Lumina Cristal",
+    ]);
+    expect(res.rows.every((r) => r.warnings.length === 0)).toBe(true);
+  });
 });
 
 describe("stock template", () => {

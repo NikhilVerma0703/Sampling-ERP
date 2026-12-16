@@ -29,7 +29,15 @@ export type MasterRow = {
 
 export type ParsedMaster = { ok: true; rows: MasterRow[]; notes: string[] } | { ok: false; error: string };
 
-const isCode = (s: string) => /^\d{3,6}$/.test(s);
+/** A colour code: 1001, or with a series letter in front, as the Eclipse series writes them (E-5001). */
+const isCode = (s: string) => /^(?:[A-Za-z]{1,3}-?)?\d{3,6}$/.test(s);
+
+/** A series heading as the sheet writes it ("ECLIPSE SERIES") → the series name the ERP uses ("Eclipse"). */
+function seriesName(heading: string): string {
+  const name = cleanText(heading.replace(/\s+series\s*$/i, "")) || heading;
+  if (name !== name.toUpperCase() || !/[A-Z]/.test(name)) return name;
+  return name.toLowerCase().replace(/(^|\s)(\S)/g, (_, gap: string, ch: string) => gap + ch.toUpperCase());
+}
 
 export async function parseColourMaster(data: ArrayBuffer | Buffer): Promise<ParsedMaster> {
   const wb = new ExcelJS.Workbook();
@@ -185,8 +193,13 @@ function readPairedSeries(ws: ExcelJS.Worksheet): MasterRow[] {
       }
     }
     if (firstRow < 2) continue;
-    const series = cleanText(cellText(ws.getCell(firstRow - 1, c).value) || cellText(ws.getCell(firstRow - 1, c + 1).value));
-    if (!series || isCode(series)) continue;
+    // The heading is the nearest text above the first code: the Eclipse block leaves blank rows between them.
+    let heading = "";
+    for (let r = firstRow - 1; r >= 1 && !heading; r--) {
+      heading = cleanText(cellText(ws.getCell(r, c).value) || cellText(ws.getCell(r, c + 1).value));
+    }
+    if (!heading || isCode(heading)) continue;
+    const series = seriesName(heading);
     for (let r = firstRow; r <= ws.rowCount; r++) {
       const code = cellText(ws.getCell(r, c).value).replace(/\.0+$/, "");
       const name = cleanText(cellText(ws.getCell(r, c + 1).value));

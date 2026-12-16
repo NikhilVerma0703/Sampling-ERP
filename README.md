@@ -55,7 +55,7 @@ npm run import:colours -- "C:\Users\User\Downloads\PACIFIC Colors _ Master Sheet
 npm run import:colours -- "C:\Users\User\Downloads\PACIFIC Colors _ Master Sheet.xlsx" --apply
 ```
 
-You can also import from the **Colour Master** page, which shows every row and lets you choose what to import.
+You can also import from the **Colour Master** page, which shows every row and lets you choose what to import. Both read the Eclipse series too: its codes are written with a letter (E-5001) and its heading, ECLIPSE SERIES, sits a few rows above them; it is imported as the series Eclipse.
 
 ### Start the app
 
@@ -73,7 +73,7 @@ Your real database starts empty: only the colours you import, and the requests a
 npm run db:sample
 ```
 
-This empties the test database, then loads about five months of sample activity ending today on your **real colour master**: every colour of the colour master Excel (182 colours in 5 series, active and discontinued), read with the Colour Master page's own importer.
+This empties the test database, then loads about five months of sample activity ending today on your **real colour master**: every colour of the colour master Excel (219 colours in 6 series, Eclipse included, active and discontinued), read with the Colour Master page's own importer.
 
 - **Stock**: opening stock in 5×10 · 20mm · Polish for every active colour, more sizes and finishes for the best-sellers, leftovers of most discontinued colours, and a few slow colours with no samples at all. Then weekly replenishments, monthly new arrivals and adjustments.
 - **About 430 requests** (about 980 colour lines): Request Form (Excel) files emailed in, combined Excel sheets (with a corrected misspelling or an excluded note row now and then), and manual entries. Demand is realistic: a few best-selling colours, a long tail, some colours never asked for, and the odd request for a discontinued colour.

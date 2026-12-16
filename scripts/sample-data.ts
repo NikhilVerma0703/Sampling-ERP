@@ -1,5 +1,5 @@
 // Sample data: about five months of realistic sampling activity on your real
-// colour master (every colour of the colour master Excel, 182 of them): stock
+// colour master (every colour of the colour master Excel, 219 of them, Eclipse included): stock
 // of every colour, requests (Request Form Excel files, combined Excel sheets
 // and manual entries), stock receipts and adjustments, dispatches, status
 // changes and edits, ending today, so every screen, chart and MIS report shows
