@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache";
 import { parseColourMaster } from "@/lib/excel/master-parser";
 import {
   applyMasterImport,
+  colourDeleteImpact,
   createColour,
+  deleteColour,
   fileHash,
+  impactKey,
   planMasterImport,
   updateColour,
+  type ColourDeleteImpact,
   type ColourDto,
   type MasterPlanRow,
 } from "@/lib/server/colours";
@@ -28,13 +32,42 @@ export async function addColourAction(input: unknown): Promise<ActionResult<Colo
   }
 }
 
+/** A colour change shows on every page that lists colours, stock or requests, so all of them are refreshed. */
+function revalidateEverywhere() {
+  revalidatePath("/", "layout");
+}
+
 export async function updateColourAction(id: string, input: unknown): Promise<ActionResult> {
   const parsed = colourEditSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Please correct the highlighted fields.", fieldErrors: zodFieldErrors(parsed.error) };
+  if (!parsed.data.seriesId && !parsed.data.seriesName) {
+    return { ok: false, error: "Choose a series.", fieldErrors: { seriesId: "Choose a series" } };
+  }
   try {
-    await prisma.$transaction((tx) => updateColour(tx, id, parsed.data));
-    revalidatePath("/colours");
-    return ok(undefined, "Colour updated");
+    const r = await prisma.$transaction((tx) => updateColour(tx, id, parsed.data));
+    revalidateEverywhere();
+    return ok(undefined, r.seriesRemoved ? `Colour updated. Series ${r.seriesRemoved} had no colours left and was removed.` : "Colour updated");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function colourDeleteImpactAction(id: string): Promise<ActionResult<ColourDeleteImpact & { key: string }>> {
+  try {
+    const impact = await colourDeleteImpact(id);
+    return ok({ ...impact, key: impactKey(impact) });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** `confirmedKey` = the numbers shown in the confirm dialog; the delete stops if they changed since. */
+export async function deleteColourAction(id: string, confirmedKey: string): Promise<ActionResult> {
+  if (typeof id !== "string" || typeof confirmedKey !== "string" || !confirmedKey) return { ok: false, error: "Open Delete again and confirm." };
+  try {
+    const r = await deleteColour(id, confirmedKey);
+    revalidateEverywhere();
+    return ok(undefined, `${r.name} (${r.seriesName}) permanently deleted${r.seriesRemoved ? `, with series ${r.seriesRemoved}` : ""}`);
   } catch (e) {
     return fail(e);
   }

@@ -22,6 +22,7 @@ export default async function ColoursPage() {
   const rows: ColourRow[] = colours.map((c) => ({
     id: c.id,
     serialNo: c.serialNo,
+    seriesId: c.seriesId,
     seriesName: c.series.name,
     code: c.code,
     name: c.name,

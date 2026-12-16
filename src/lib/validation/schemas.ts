@@ -204,6 +204,10 @@ export const newColourSchema = z
 export type NewColourInput = z.input<typeof newColourSchema>;
 
 export const colourEditSchema = z.object({
+  /** An existing series picked from the list, or… */
+  seriesId: z.string().optional().nullable(),
+  /** …a series name typed in (matched to an existing series, or added). */
+  seriesName: optionalText(60),
   name: trimmed(80, "Colour Name").min(1, "Colour Name is required"),
   code: z.string().trim().max(20).regex(/^[A-Za-z0-9-]*$/, "Letters, digits and '-' only").optional().nullable().transform((v) => (v ? v : null)),
   status: z.enum(["ACTIVE", "DISCONTINUED"]),

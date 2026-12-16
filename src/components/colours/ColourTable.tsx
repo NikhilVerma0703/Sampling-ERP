@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Pencil, Plus, Search } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { updateColourAction } from "@/app/actions/colours";
 import { Badge, Field } from "@/components/ui/basics";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
@@ -14,6 +14,7 @@ import { colourEditSchema } from "@/lib/validation/schemas";
 import { FilterButtons, UNAPPLIED } from "@/components/ui/ListControls";
 import { cn } from "@/lib/utils";
 import { AddColourDialog } from "./AddColourDialog";
+import { DeleteColourDialog } from "./DeleteColourDialog";
 import { filterColours } from "./colour-search";
 import type { z } from "zod";
 
@@ -23,6 +24,7 @@ export type ColourRow = {
   id: string;
   /** S.NO.: fixed per colour, so it stays the same when the list is filtered. */
   serialNo: number;
+  seriesId: string;
   seriesName: string;
   code: string | null;
   name: string;
@@ -45,6 +47,7 @@ export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id:
   const filtersActive = Object.values(applied).filter(Boolean).length;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ColourRow | null>(null);
+  const [deleting, setDeleting] = useState<ColourRow | null>(null);
 
   const data = useMemo(() => {
     let list = rows;
@@ -75,12 +78,30 @@ export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id:
     { accessorKey: "source", header: "Added by", cell: ({ row }) => <span className="text-xs text-gray-500">{row.original.source.replace("_", " ").toLowerCase()}</span> },
     {
       id: "actions",
-      header: "",
+      header: "Action",
       enableHiding: false,
+      meta: { className: "w-24 text-center" },
       cell: ({ row }) => (
-        <button type="button" className="btn-ghost btn-sm" onClick={() => setEditing(row.original)}>
-          <Pencil className="h-3.5 w-3.5" /> Edit
-        </button>
+        <span className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            className="rounded p-1.5 text-gray-500 hover:bg-brand-50 hover:text-brand"
+            title={`Edit ${row.original.name}`}
+            aria-label={`Edit ${row.original.name}`}
+            onClick={() => setEditing(row.original)}
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            className="rounded p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+            title={`Delete ${row.original.name}`}
+            aria-label={`Delete ${row.original.name}`}
+            onClick={() => setDeleting(row.original)}
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </span>
       ),
     },
   ];
@@ -135,18 +156,32 @@ export function ColourTable({ rows, series }: { rows: ColourRow[]; series: { id:
         }
       />
       <AddColourDialog open={adding} onClose={() => setAdding(false)} series={series} onAdded={() => router.refresh()} />
-      {editing && <EditColour colour={editing} onClose={() => setEditing(null)} onSaved={() => router.refresh()} />}
+      {editing && <EditColour colour={editing} series={series} onClose={() => setEditing(null)} onSaved={() => router.refresh()} />}
+      {deleting && <DeleteColourDialog colour={deleting} onClose={() => setDeleting(null)} onDeleted={() => router.refresh()} />}
     </>
   );
 }
 
-function EditColour({ colour, onClose, onSaved }: { colour: ColourRow; onClose: () => void; onSaved: () => void }) {
+function EditColour({
+  colour,
+  series,
+  onClose,
+  onSaved,
+}: {
+  colour: ColourRow;
+  series: { id: string; name: string }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  // Series: pick another existing one (colour filed under the wrong series), or type a name (e.g. the correct spelling).
+  const [newSeries, setNewSeries] = useState(false);
   const form = useForm<z.input<typeof colourEditSchema>>({
     resolver: zodResolver(colourEditSchema),
-    defaultValues: { name: colour.name, code: colour.code ?? "", status: colour.status, notes: colour.notes ?? "" },
+    defaultValues: { seriesId: colour.seriesId, seriesName: "", name: colour.name, code: colour.code ?? "", status: colour.status, notes: colour.notes ?? "" },
   });
   const submit = form.handleSubmit(async (v) => {
-    const res = await updateColourAction(colour.id, v);
+    if (newSeries && !v.seriesName) return form.setError("seriesName", { message: "Type the series name" });
+    const res = await updateColourAction(colour.id, { ...v, seriesId: newSeries ? null : v.seriesId, seriesName: newSeries ? v.seriesName : null });
     if (!res.ok) {
       toast.error(res.error);
       for (const [k, m] of Object.entries(res.fieldErrors ?? {})) form.setError(k as "name", { message: m });
@@ -157,25 +192,55 @@ function EditColour({ colour, onClose, onSaved }: { colour: ColourRow; onClose: 
     onClose();
   });
   const e = form.formState.errors;
+  const pickedId = form.watch("seriesId");
+  const moving = !newSeries && pickedId && pickedId !== colour.seriesId;
   return (
     <Modal
       open
       onClose={onClose}
       size="sm"
       title={`Edit ${colour.name}`}
-      description={`Series ${colour.seriesName}. Stock and requests stay linked to this colour.`}
+      description="Stock and requests stay linked to this colour, so every change shows wherever it is used."
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button type="button" className="btn-primary" onClick={submit} disabled={form.formState.isSubmitting}>
-            Save
+            {form.formState.isSubmitting ? "Saving…" : "Save"}
           </button>
         </>
       }
     >
       <form className="space-y-3" onSubmit={submit}>
+        <Field label="Series Name" required error={e.seriesId?.message ?? e.seriesName?.message}>
+          {newSeries ? (
+            <input className="input" placeholder="Series name, e.g. Luminara" {...form.register("seriesName")} autoFocus />
+          ) : (
+            <select className="input" {...form.register("seriesId")}>
+              {series.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="mt-1 text-xs text-brand hover:underline"
+            onClick={() => {
+              setNewSeries((v) => !v);
+              form.clearErrors(["seriesId", "seriesName"]);
+            }}
+          >
+            {newSeries ? "Choose an existing series" : "+ Type a series name (new series or corrected spelling)"}
+          </button>
+          {(moving || newSeries) && (
+            <p className="mt-1 text-xs text-amber-700">
+              Moves this colour from {colour.seriesName}. If no colour is left in {colour.seriesName}, that series is removed.
+            </p>
+          )}
+        </Field>
         <Field label="Colour Name" required error={e.name?.message}>
           <input className="input" {...form.register("name")} />
         </Field>

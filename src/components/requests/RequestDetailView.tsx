@@ -410,6 +410,8 @@ const FIELD_LABEL: Record<string, string> = {
   count: "Lines",
   colour: "Colour",
   quantity: "Quantity",
+  issued: "Issued",
+  reason: "Reason",
 };
 
 const VALUE_LABEL: Record<string, string> = {
